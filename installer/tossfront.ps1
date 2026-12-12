@@ -38,6 +38,7 @@ $Models = @{
 }
 
 $Tf  = Join-Path $WorkDir 'tf.exe'
+$script:TfCode = 0
 $Log = Join-Path $WorkDir 'installer.log'
 
 # ----------------------------------------------------------------------------- 화면 출력·입력
@@ -156,15 +157,20 @@ function Install-Tf {
     Say "  준비됨: $Tf ($($latest.Tag))" 'Green'
 }
 
-# tf.exe 를 이 콘솔에서 그대로 실행한다. 출력과 입력(yes, Enter)을 가로채지 않아야
-# 줄바꿈 없는 질문도 바로 보인다. 그래서 파이프 대신 Start-Process -NoNewWindow 를 쓴다.
+# tf.exe 를 이 콘솔에서 그대로 실행한다. 결과 코드는 $script:TfCode 에 둔다.
+# 반드시 문장으로만 부른다 ( "$x = Invoke-Tf" 나 "| Out-Null" 금지 ). 그래야 출력이 가로채이지 않아
+# 줄바꿈 없는 질문("yes 를 입력하세요: ")이 바로 보이고, tf 가 키보드 입력을 직접 받는다.
 function Invoke-Tf([string[]]$TfArgs) {
     Write-Log ("실행: tf " + ($TfArgs -join ' '))
-    $quoted = @($TfArgs | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' })
-    $p = Start-Process -FilePath $Tf -ArgumentList $quoted -WorkingDirectory $WorkDir -NoNewWindow -Wait -PassThru
-    $code = $p.ExitCode
-    Write-Log "종료 코드: $code"
-    return [int]$code
+    $ErrorActionPreference = 'Continue'
+    Push-Location $WorkDir
+    try {
+        & $Tf @TfArgs
+        $script:TfCode = $LASTEXITCODE
+    } finally {
+        Pop-Location
+    }
+    Write-Log "종료 코드: $script:TfCode"
 }
 
 function Get-TfCheck {
@@ -307,7 +313,7 @@ function Test-Gen1Backup([string]$ModelId, [string]$Backup) {
 function Invoke-Gen1Install([hashtable]$Model) {
     $id = $Model.Id
     Title "2단계: USB 드라이버·로더 준비 (tf setup gen1)"
-    if ((Invoke-Tf @('setup', 'gen1')) -ne 0) { Stop-Installer 'tf setup gen1 이 실패했습니다. 위 메시지를 확인하세요.' }
+    Invoke-Tf @('setup', 'gen1'); if ($TfCode -ne 0) { Stop-Installer 'tf setup gen1 이 실패했습니다. 위 메시지를 확인하세요.' }
 
     Title '3단계: 순정 펌웨어 백업'
     $backups = Get-Gen1Backups
@@ -320,8 +326,8 @@ function Invoke-Gen1Install([hashtable]$Model) {
     }
     if ($null -eq $backup) {
         Wait-Device $id 'gen1' | Out-Null
-        $code = Invoke-Tf @('gen1', 'backup')
-        if ($code -ne 0) {
+        Invoke-Tf @('gen1', 'backup')
+        if ($TfCode -ne 0) {
             Say ''
             Say '  백업이 실패했습니다. 기기에는 아무것도 쓰지 않았습니다.' 'Yellow'
             Say '  - 전원선과 micro-USB 를 모두 뽑고 5초 뒤 MaskROM 부터 다시 해 보세요.'
@@ -342,7 +348,7 @@ function Invoke-Gen1Install([hashtable]$Model) {
     Test-Gen1Backup $id $backup
 
     Title '4단계: 설치 이미지 만들기 (기기 연결 불필요, 처음엔 약 580 MB 내려받기)'
-    if ((Invoke-Tf @('gen1', 'build', $backup)) -ne 0) {
+    Invoke-Tf @('gen1', 'build', $backup); if ($TfCode -ne 0) {
         Stop-Installer 'tf gen1 build 가 멈췄습니다. 기기에는 아무것도 쓰지 않았습니다. 위 메시지(서명·vendor·fstab 검사)를 확인하세요.'
     }
 
@@ -361,7 +367,7 @@ function Invoke-Gen1Install([hashtable]$Model) {
     } else {
         Say '  기기가 아직 연결돼 있습니다. 이어서 진행합니다.' 'Green'
     }
-    if ((Invoke-Tf @('gen1', 'install', $backup)) -ne 0) {
+    Invoke-Tf @('gen1', 'install', $backup); if ($TfCode -ne 0) {
         Say ''
         Say '  설치가 끝까지 되지 않았습니다.' 'Red'
         Say '  MaskROM 으로 다시 연결한 뒤 이 프로그램의 "순정으로 되돌리기" 를 실행하면 백업을 다시 씁니다.'
@@ -380,37 +386,39 @@ function Invoke-Gen1Restore([hashtable]$Model) {
     if ($backups.Count -eq 0) { Stop-Installer "$WorkDir\backups 에 완료된 백업이 없습니다." }
     $backup = $backups[0].FullName
     Say "  사용할 백업: $backup"
-    if ((Invoke-Tf @('setup', 'gen1')) -ne 0) { Stop-Installer 'tf setup gen1 실패' }
+    Invoke-Tf @('setup', 'gen1'); if ($TfCode -ne 0) { Stop-Installer 'tf setup gen1 실패' }
     Wait-Device $Model.Id 'gen1' | Out-Null
     $restoreArgs = @('gen1', 'restore', $backup)
     if (Ask-YesNo '  userdata 도 지울까요? (먼저 n 으로 해 보고, 순정 화면이 제대로 안 뜨면 y 로 다시)') { $restoreArgs += '--erase-userdata' }
-    if ((Invoke-Tf $restoreArgs) -ne 0) { Stop-Installer 'tf gen1 restore 실패' }
+    Invoke-Tf $restoreArgs; if ($TfCode -ne 0) { Stop-Installer 'tf gen1 restore 실패' }
     Title '완료'
     Say '  순정 영역을 다시 썼습니다. 기기가 다시 시작합니다.' 'Green'
 }
 
 function Invoke-Gen2Install {
     Title '2단계: 도구·드라이버 준비 (tf setup)'
-    if ((Invoke-Tf @('setup')) -ne 0) { Stop-Installer 'tf setup 이 실패했습니다.' }
+    Invoke-Tf @('setup'); if ($TfCode -ne 0) { Stop-Installer 'tf setup 이 실패했습니다.' }
 
     Title '3단계: 순정 UFS 전체 백업 (약 30분, 디스크 약 32 GB)'
     Wait-Device 'PLF20WH' 'gen2' | Out-Null
-    if ((Invoke-Tf @('gen2', 'backup')) -ne 0) {
+    Invoke-Tf @('gen2', 'backup'); if ($TfCode -ne 0) {
         Warn '백업이 중간에 끊겼다면 EDL 로 다시 넣은 뒤 이어서 받습니다.'
         if (Ask-YesNo '  이어서 받을까요?' $true) {
             Wait-Device 'PLF20WH' 'gen2' | Out-Null
-            if ((Invoke-Tf @('gen2', 'backup', '--resume')) -ne 0) { Stop-Installer 'tf gen2 backup 실패' }
+            Invoke-Tf @('gen2', 'backup', '--resume'); if ($TfCode -ne 0) { Stop-Installer 'tf gen2 backup 실패' }
         } else { Stop-Installer 'tf gen2 backup 실패' }
     }
 
     Title '4단계: 설치 이미지 만들기 (약 1.2 GB 내려받기)'
-    if ((Invoke-Tf @('gen2', 'build')) -ne 0) { Stop-Installer 'tf gen2 build 가 멈췄습니다. 기기에는 아무것도 쓰지 않았습니다.' }
+    Invoke-Tf @('gen2', 'build'); if ($TfCode -ne 0) { Stop-Installer 'tf gen2 build 가 멈췄습니다. 기기에는 아무것도 쓰지 않았습니다.' }
 
     Title '5단계: LineageOS 23.2 설치'
     Say '  2세대는 명령 하나가 끝나면 기기가 USB 에서 사라집니다. EDL 로 다시 넣어 주세요.'
     if (-not (Ask-YesNo '  설치를 시작할까요?')) { Stop-Installer '사용자가 설치 전에 멈췄습니다.' }
     Wait-Device 'PLF20WH' 'gen2' | Out-Null
-    while ((Invoke-Tf @('gen2', 'install')) -ne 0) {
+    while ($true) {
+        Invoke-Tf @('gen2', 'install')
+        if ($TfCode -eq 0) { break }
         Warn '설치가 중간에 멈췄습니다. EDL 로 다시 넣고 같은 명령을 다시 실행하면 이어서 씁니다.'
         if (-not (Ask-YesNo '  다시 시도할까요?' $true)) { Stop-Installer 'tf gen2 install 실패' }
         Wait-Device 'PLF20WH' 'gen2' | Out-Null
@@ -421,11 +429,11 @@ function Invoke-Gen2Install {
 
 function Invoke-Gen2Restore {
     Title '순정으로 되돌리기 (2세대)'
-    if ((Invoke-Tf @('setup')) -ne 0) { Stop-Installer 'tf setup 실패' }
+    Invoke-Tf @('setup'); if ($TfCode -ne 0) { Stop-Installer 'tf setup 실패' }
     Wait-Device 'PLF20WH' 'gen2' | Out-Null
     $restoreArgs = @('gen2', 'restore')
     if (Ask-YesNo '  백업 당시 앱·데이터까지 되돌릴까요? (약 20 GB 를 써서 오래 걸립니다)') { $restoreArgs += '--with-userdata' }
-    if ((Invoke-Tf $restoreArgs) -ne 0) { Stop-Installer 'tf gen2 restore 실패' }
+    Invoke-Tf $restoreArgs; if ($TfCode -ne 0) { Stop-Installer 'tf gen2 restore 실패' }
     Title '완료'
 }
 
@@ -463,9 +471,9 @@ switch ($task) {
     '1' { if ($model.Gen -eq 'gen1') { Invoke-Gen1Install $model } else { Invoke-Gen2Install } }
     '2' { if ($model.Gen -eq 'gen1') { Invoke-Gen1Restore $model } else { Invoke-Gen2Restore } }
     '3' {
-        if ($model.Gen -eq 'gen1') { Invoke-Tf @('setup', 'gen1') | Out-Null } else { Invoke-Tf @('setup') | Out-Null }
+        if ($model.Gen -eq 'gen1') { Invoke-Tf @('setup', 'gen1') } else { Invoke-Tf @('setup') }
         Wait-Device $model.Id $model.Gen | Out-Null
-        Invoke-Tf @('check') | Out-Null
+        Invoke-Tf @('check')
     }
 }
 Write-Log '----- 끝 -----'

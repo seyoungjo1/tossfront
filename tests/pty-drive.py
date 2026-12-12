@@ -24,11 +24,17 @@ while time.time() < deadline:
         if not data:
             break
         out += data
+        # 진짜 터미널처럼 커서 위치 질문(ESC[6n)에 답한다. pwsh 는 답이 없으면 입력을 기다리며 멈춘다.
+        for _ in range(data.count(b'\x1b[6n')):
+            os.write(fd, b'\x1b[1;1R')
         last = time.time()
     elif time.time() - last > idle:
         if lines:
             os.write(fd, (lines.pop(0) + '\r').encode())
         last = time.time()
 sys.stdout.write(out.decode('utf-8', 'replace'))
+if time.time() >= deadline:
+    sys.stdout.write('\n[pty-drive] 시간 초과: 프로그램을 끝냅니다\n')
+    os.kill(pid, 9)
 _, status = os.waitpid(pid, 0)
 sys.exit(os.waitstatus_to_exitcode(status))
