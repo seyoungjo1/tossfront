@@ -1,0 +1,8 @@
+# 기기 백업·이미지는 절대 올리지 않습니다 (기기 시리얼 포함)
+backups/
+out/
+gen2/
+cache/
+work/
+*.img
+*.log

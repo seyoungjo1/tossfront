@@ -1,0 +1,5 @@
+# .bat 는 CRLF 그대로 저장해 GitHub ZIP 으로 받아도 줄 끝이 바뀌지 않게 한다.
+*.bat  -text
+*.sh   text eol=lf
+*.command text eol=lf
+*.py   text eol=lf
