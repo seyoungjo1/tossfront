@@ -15,6 +15,11 @@ LOG="$WORK_DIR/installer.log"
 
 TF_REPO='BeomyoonHeo/toss-front-stream-deck'
 TF_TAG_PREFIX='builder-v'
+# Release 에 tf 가 없을 때 이 Mac 에서 직접 빌드할 소스. 바뀌지 않게 커밋으로 고정한다.
+TF_SOURCE_COMMIT='78719cb04a957ae7bcc5b4aec056b45d5866b58a'
+DOTNET_CHANNEL='9.0'
+DOTNET_INSTALL_URL="${DOTNET_INSTALL_URL:-https://dot.net/v1/dotnet-install.sh}"
+SOURCE_ZIP_BASE="${SOURCE_ZIP_BASE:-https://codeload.github.com/$TF_REPO/zip}"
 GUIDE_URL='https://gist.github.com/luftaquila/f15c2db7a4a81bde3f6d7ba9b983d71c'
 PAD_PHOTO_URL='https://gall.dcinside.com/mgallery/board/view/?id=sunmitechnology&no=26'
 GEN2_PAD_URL='https://gall.dcinside.com/mgallery/board/view/?id=sff&no=1750496'
@@ -109,6 +114,60 @@ for r in json.load(sys.stdin):
     fi
 }
 
+# 제작자가 tf 를 Release 로 올려 두지 않았을 때: 공개 소스를 이 Mac 에서 직접 빌드한다.
+# .NET SDK 는 작업 폴더 안(dotnet/)에만 설치하므로 관리자 권한이 필요 없고 시스템을 건드리지 않는다.
+find_dotnet() {
+    local d
+    for d in "$WORK_DIR/dotnet/dotnet" "$(command -v dotnet 2> /dev/null)"; do
+        [ -n "$d" ] && [ -x "$d" ] || continue
+        if "$d" --list-sdks 2> /dev/null | grep -q -E '^(9|[1-9][0-9])\.'; then printf '%s' "$d"; return 0; fi
+    done
+    return 1
+}
+
+build_tf_from_source() {
+    local short="${TF_SOURCE_COMMIT:0:7}" rid dotnet src out code
+    if [ "$(uname -m)" = arm64 ]; then rid=osx-arm64; else rid=osx-x64; fi
+    say ''
+    color "$c_yellow" '  설치 도구 제작자가 tf 를 GitHub Release 에 올려 두지 않았습니다.'
+    say '  대신 공개된 소스를 이 Mac 에서 직접 빌드합니다. (처음 한 번만, 5~10분)'
+    say "   - .NET $DOTNET_CHANNEL SDK 를 $WORK_DIR/dotnet 에 설치합니다 (약 200 MB, 관리자 권한 불필요)"
+    say "   - 소스: github.com/$TF_REPO (커밋 $short 로 고정)"
+    ask_yes_no '  진행할까요?' y || die '사용자가 취소했습니다.'
+    export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+
+    if ! dotnet="$(find_dotnet)"; then
+        say "  .NET $DOTNET_CHANNEL SDK 설치 중..."
+        curl -fsSL "$DOTNET_INSTALL_URL" -o "$WORK_DIR/dotnet-install.sh" || die '.NET 설치 스크립트를 받지 못했습니다.'
+        bash "$WORK_DIR/dotnet-install.sh" --channel "$DOTNET_CHANNEL" --install-dir "$WORK_DIR/dotnet" --no-path ||
+            die '.NET SDK 설치에 실패했습니다. 위 메시지를 확인하세요.'
+        dotnet="$(find_dotnet)" || die '.NET SDK 설치에 실패했습니다.'
+    fi
+    ok "  .NET SDK: $dotnet"
+
+    src="$WORK_DIR/src/toss-front-stream-deck-$TF_SOURCE_COMMIT"
+    if [ ! -f "$src/builder/native/Tf/Tf.csproj" ]; then
+        say "  소스 받는 중 (커밋 $short)..."
+        curl -fL --progress-bar "$SOURCE_ZIP_BASE/$TF_SOURCE_COMMIT" -o "$WORK_DIR/tf-source.zip" || die '소스를 받지 못했습니다.'
+        rm -rf "$WORK_DIR/src"
+        mkdir -p "$WORK_DIR/src"
+        unzip -q "$WORK_DIR/tf-source.zip" -d "$WORK_DIR/src" || die '소스 압축을 풀지 못했습니다.'
+        rm -f "$WORK_DIR/tf-source.zip"
+        [ -f "$src/builder/native/Tf/Tf.csproj" ] || die "받은 소스에 builder/native/Tf 가 없습니다: $src"
+    fi
+
+    say '  tf 빌드 중... (처음엔 NuGet 패키지·libusb 를 받느라 몇 분 걸립니다)'
+    out="$WORK_DIR/tf-build"
+    rm -rf "$out"
+    "$dotnet" publish "$src/builder/native/Tf" -c Release -r "$rid" -o "$out" --nologo
+    code=$?
+    [ "$code" -eq 0 ] && [ -f "$out/tf" ] || die "tf 빌드에 실패했습니다 (코드 $code). 위 메시지를 확인하세요."
+    cp -f "$out/tf" "$TF"
+    chmod +x "$TF"
+    printf 'source-%s\n' "$short" > "$WORK_DIR/tf.release"
+    ok "  준비됨: $TF (소스 $short 에서 빌드)"
+}
+
 install_tf() {
     title '1단계: 설치 도구(tf) 준비'
     mkdir -p "$WORK_DIR"
@@ -117,15 +176,19 @@ install_tf() {
         ok "  시험용 tf 사용: $TF_STUB"
         return
     fi
-    [ "$(uname)" = Darwin ] || die "이 스크립트는 macOS 용입니다. Windows 는 Install-Windows.bat 를 쓰세요. (tf 는 Linux 판이 없습니다)"
+    [ "$(uname)" = Darwin ] || [ -n "${SKIP_RELEASE_CHECK:-}" ] ||
+        die "이 스크립트는 macOS 용입니다. Windows 는 Install-Windows.bat 를 쓰세요. (tf 는 Linux 판이 없습니다)"
     local asset tag url want got current=''
     if [ "$(uname -m)" = arm64 ]; then asset='tf-mac-arm64'; else asset='tf-mac-x64'; fi
     [ -f "$WORK_DIR/tf.release" ] && current="$(cat "$WORK_DIR/tf.release")"
 
-    read -r tag url want <<< "$(latest_tf_release "$asset" || true)"
+    tag=''; url=''; want=''
+    # 시험용: SKIP_RELEASE_CHECK 를 주면 Release 가 없는 것으로 본다.
+    [ -n "${SKIP_RELEASE_CHECK:-}" ] || read -r tag url want <<< "$(latest_tf_release "$asset" || true)"
     if [ -z "${tag:-}" ]; then
-        if [ -x "$TF" ]; then warn "GitHub 에서 최신 버전을 확인하지 못해 이미 받아 둔 tf ($current) 를 씁니다."; return; fi
-        die "설치 도구를 받을 수 없습니다. https://github.com/$TF_REPO/releases 에서 $asset 를 받아 $TF 로 두세요."
+        if [ -x "$TF" ]; then ok "  이미 준비된 tf 를 씁니다 ($current)"; return; fi
+        build_tf_from_source
+        return
     fi
     if [ -x "$TF" ] && [ "$current" = "$tag" ]; then ok "  tf 최신 버전 사용 중 ($current)"; return; fi
 

@@ -10,6 +10,9 @@
 param(
     [string]$WorkDir = 'C:\tfdeck',
     [string]$TfStub = '',        # 시험용: 내려받지 않고 이 파일을 tf.exe 로 쓴다
+    [switch]$SkipReleaseCheck,   # 시험용: Release 가 없는 것으로 보고 소스 빌드로 간다
+    [string]$DotnetInstallUrl = 'https://dot.net/v1/dotnet-install.ps1',
+    [string]$SourceZipBase = '',
     [int]$PollSeconds = 2
 )
 
@@ -23,6 +26,9 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::S
 $TfRepo      = 'BeomyoonHeo/toss-front-stream-deck'
 $TfTagPrefix = 'builder-v'
 $TfAsset     = 'tf.exe'
+# Release 에 tf.exe 가 없을 때 이 PC 에서 직접 빌드할 소스. 바뀌지 않게 커밋으로 고정한다.
+$TfSourceCommit = '78719cb04a957ae7bcc5b4aec056b45d5866b58a'
+$DotnetChannel  = '9.0'
 $GuideUrl    = 'https://gist.github.com/luftaquila/f15c2db7a4a81bde3f6d7ba9b983d71c'
 $PadPhotoUrl = 'https://gall.dcinside.com/mgallery/board/view/?id=sunmitechnology&no=26'
 $Gen2PadUrl  = 'https://gall.dcinside.com/mgallery/board/view/?id=sff&no=1750496'
@@ -38,6 +44,9 @@ $Models = @{
 }
 
 $Tf  = Join-Path $WorkDir 'tf.exe'
+$TfRuntime   = 'win-x64'
+$TfBuiltName = 'tf.exe'
+if (-not $SourceZipBase) { $SourceZipBase = "https://codeload.github.com/$TfRepo/zip" }
 $script:TfCode = 0
 $Log = Join-Path $WorkDir 'installer.log'
 
@@ -109,6 +118,90 @@ function Get-LatestTfRelease {
     return $null
 }
 
+# 제작자가 tf.exe 를 Release 로 올려 두지 않았을 때: 공개 소스를 이 PC 에서 직접 빌드한다.
+# .NET SDK 는 작업 폴더 안(dotnet\)에만 설치하므로 관리자 권한이 필요 없고 시스템을 건드리지 않는다.
+# 파일 하나를 받는다. file:// 주소(시험용)는 그대로 복사한다.
+function Save-Url([string]$Url, [string]$OutFile) {
+    if ($Url.StartsWith('file://')) {
+        Copy-Item -Force -Path ([Uri]$Url).LocalPath -Destination $OutFile
+        return
+    }
+    Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing -Headers @{ 'User-Agent' = 'tossfront-installer' }
+}
+
+function Find-Dotnet {
+    $candidates = @((Join-Path $WorkDir 'dotnet\dotnet.exe'), (Join-Path $WorkDir 'dotnet/dotnet'))
+    $onPath = Get-Command dotnet -ErrorAction SilentlyContinue
+    if ($onPath) { $candidates += $onPath.Source }
+    foreach ($d in $candidates) {
+        if (-not (Test-Path $d)) { continue }
+        $sdks = (& $d --list-sdks 2>$null | Out-String)
+        if ($sdks -match '(?m)^(9|[1-9][0-9])\.') { return $d }
+    }
+    return $null
+}
+
+function Build-TfFromSource {
+    $short = $TfSourceCommit.Substring(0, 7)
+    Say ''
+    Say '  설치 도구 제작자가 tf.exe 를 GitHub Release 에 올려 두지 않았습니다.' 'Yellow'
+    Say '  대신 공개된 소스를 이 PC 에서 직접 빌드합니다. (처음 한 번만, 5~10분)'
+    Say "   - .NET $DotnetChannel SDK 를 $WorkDir\dotnet 에 설치합니다 (약 200 MB, 관리자 권한 불필요)"
+    Say "   - 소스: github.com/$TfRepo (커밋 $short 로 고정)"
+    if (-not (Ask-YesNo '  진행할까요?' $true)) { Stop-Installer '사용자가 취소했습니다.' }
+
+    $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+    $env:DOTNET_NOLOGO = '1'
+    $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
+
+    $dotnet = Find-Dotnet
+    if ($null -eq $dotnet) {
+        Say "  .NET $DotnetChannel SDK 설치 중..."
+        $installer = Join-Path $WorkDir 'dotnet-install.ps1'
+        try {
+            Save-Url $DotnetInstallUrl $installer
+        } catch {
+            Stop-Installer ".NET 설치 스크립트를 받지 못했습니다: $($_.Exception.Message)"
+        }
+        $hostExe = (Get-Process -Id $PID).Path
+        & $hostExe -NoProfile -ExecutionPolicy Bypass -File $installer -Channel $DotnetChannel -InstallDir (Join-Path $WorkDir 'dotnet') -NoPath
+        $dotnet = Find-Dotnet
+        if ($null -eq $dotnet) { Stop-Installer ".NET SDK 설치에 실패했습니다. 위 메시지를 확인하세요." }
+    }
+    Say "  .NET SDK: $dotnet" 'Green'
+
+    $srcRoot = Join-Path $WorkDir 'src'
+    $srcDir = Join-Path $srcRoot "toss-front-stream-deck-$TfSourceCommit"
+    if (-not (Test-Path (Join-Path $srcDir 'builder\native\Tf\Tf.csproj'))) {
+        Say "  소스 받는 중 (커밋 $short)..."
+        $zip = Join-Path $WorkDir 'tf-source.zip'
+        try {
+            Save-Url "$SourceZipBase/$TfSourceCommit" $zip
+        } catch {
+            Stop-Installer "소스를 받지 못했습니다: $($_.Exception.Message)"
+        }
+        if (Test-Path $srcRoot) { Remove-Item -Recurse -Force $srcRoot }
+        Expand-Archive -Path $zip -DestinationPath $srcRoot -Force
+        Remove-Item -Force $zip
+        if (-not (Test-Path (Join-Path $srcDir 'builder\native\Tf\Tf.csproj'))) { Stop-Installer "받은 소스에 builder\native\Tf 가 없습니다: $srcDir" }
+    }
+
+    Say '  tf.exe 빌드 중... (처음엔 NuGet 패키지·libusb 를 받느라 몇 분 걸립니다)'
+    $outDir = Join-Path $WorkDir 'tf-build'
+    if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
+    $ErrorActionPreference = 'Continue'
+    & $dotnet publish (Join-Path $srcDir 'builder\native\Tf') -c Release -r $TfRuntime -o $outDir --nologo
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    $built = Join-Path $outDir $TfBuiltName
+    if ($code -ne 0 -or -not (Test-Path $built)) {
+        Stop-Installer "tf.exe 빌드에 실패했습니다 (코드 $code). 위 메시지를 확인하세요. 백신이 빌드를 막았다면 $WorkDir 를 예외로 두고 다시 실행하세요."
+    }
+    Copy-Item -Force $built $Tf
+    Set-Content -Path (Join-Path $WorkDir 'tf.release') -Value "source-$short" -Encoding ASCII
+    Say "  준비됨: $Tf (소스 $short 에서 빌드)" 'Green'
+}
+
 function Install-Tf {
     Title '1단계: 설치 도구(tf.exe) 준비'
     if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir | Out-Null }
@@ -122,16 +215,17 @@ function Install-Tf {
 
     $latest = $null
     try {
-        $latest = Get-LatestTfRelease
+        if (-not $SkipReleaseCheck) { $latest = Get-LatestTfRelease }
     } catch {
         Warn "GitHub 에서 최신 버전을 확인하지 못했습니다: $($_.Exception.Message)"
     }
     if ($null -eq $latest) {
         if (Test-Path $Tf) {
-            Warn "이미 받아 둔 tf.exe ($current) 를 그대로 씁니다."
+            Say "  이미 준비된 tf.exe 를 씁니다 ($current)" 'Green'
             return
         }
-        Stop-Installer "설치 도구를 받을 수 없습니다. 인터넷 연결을 확인하거나 https://github.com/$TfRepo/releases 에서 tf.exe 를 받아 $WorkDir 에 두세요."
+        Build-TfFromSource
+        return
     }
     if ((Test-Path $Tf) -and $current -eq $latest.Tag) {
         Say "  tf.exe 최신 버전 사용 중 ($current)" 'Green'

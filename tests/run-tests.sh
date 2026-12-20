@@ -23,6 +23,21 @@ make_copies() {
     chmod +x "$root/tests/fake-tf.sh"
 }
 
+# 소스 빌드 시험: 고정 커밋 이름의 zip(안에 builder/native/Tf/Tf.csproj)을 file:// 로 내준다.
+make_fake_source() {
+    local commit
+    commit="$(sed -n "s/^TF_SOURCE_COMMIT='\([0-9a-f]*\)'/\1/p" "$root/installer/tossfront.sh")"
+    mkdir -p "$tmp/src/toss-front-stream-deck-$commit/builder/native/Tf" "$tmp/zips"
+    echo '<Project/>' > "$tmp/src/toss-front-stream-deck-$commit/builder/native/Tf/Tf.csproj"
+    (cd "$tmp/src" && python3 -c "import shutil; shutil.make_archive('$tmp/zips/$commit', 'zip', '.')")
+    mv "$tmp/zips/$commit.zip" "$tmp/zips/$commit"
+    SOURCE_COMMIT="$commit"
+    # PC 에 SDK 가 없는 상황을 만든다: PATH 앞에 SDK 가 하나도 없는 dotnet 을 둔다.
+    mkdir -p "$tmp/no-sdk"
+    printf '#!/bin/sh\nexit 0\n' > "$tmp/no-sdk/dotnet"
+    chmod +x "$tmp/no-sdk/dotnet"
+}
+
 # run <이름> <bash|pwsh> <기대 종료코드> <출력에 있어야 할 글> <입력 줄들> [환경변수...]
 run() {
     local name="$1" kind="$2" want_code="$3" want_text="$4" input="$5"; shift 5
@@ -32,7 +47,15 @@ run() {
         mkdir -p "$work/backups/20261212-110000"
         printf 'uboot 0 8192 x\n' > "$work/backups/20261212-110000/table.txt"
     fi
-    if [ "$kind" = bash ]; then
+    if [ -n "${SOURCE_BUILD:-}" ] && [ "$kind" = bash ]; then
+        out="$(printf '%b' "$input" | env PATH="$tmp/no-sdk:$PATH" TFDECK_DIR="$work" POLL_SECONDS=0 SKIP_RELEASE_CHECK=1 FAKE_TF="$root/tests/fake-tf.sh" \
+               DOTNET_INSTALL_URL="file://$root/tests/fake-dotnet-install.sh" SOURCE_ZIP_BASE="file://$tmp/zips" "$@" \
+               bash "$tmp/tossfront.sh" 2>&1)"
+    elif [ -n "${SOURCE_BUILD:-}" ]; then
+        out="$(printf '%b' "$input" | env PATH="$tmp/no-sdk:$PATH" FAKE_TF="$root/tests/fake-tf.sh" FAKE_DOTNET_SH="$root/tests/fake-dotnet-install.sh" "$@" python3 "$root/tests/pty-drive.py" "$PWSH" -NoProfile \
+               -File "$tmp/tossfront.ps1" -WorkDir "$work" -PollSeconds 0 -SkipReleaseCheck \
+               -DotnetInstallUrl "file://$root/tests/fake-dotnet-install.ps1" -SourceZipBase "file://$tmp/zips" 2>&1)"
+    elif [ "$kind" = bash ]; then
         out="$(printf '%b' "$input" | env TFDECK_DIR="$work" TF_STUB="$root/tests/fake-tf.sh" POLL_SECONDS=0 "$@" \
                bash "$tmp/tossfront.sh" 2>&1)"
     else
@@ -81,9 +104,17 @@ suite() {
     run "되돌리기: 백업이 없으면 멈춤" "$k" 1 "완료된 백업이 없습니다" "2\n1\n$end"
     run "2세대: 설치 첫 시도 실패 후 재시도" "$k" 0 "설정 화면이 뜹니다" "1\n3\ny\nyes\ny\nyes\n$end" STUB_MODE=edl STUB_FAIL="gen2 install:1"
     run "잘못된 메뉴 번호" "$k" 1 "잘못된 선택" "9\n$end"
+
+    # Release 에 tf 가 없을 때: 가짜 .NET SDK 설치 → 가짜 소스 받기 → 빌드 → 그대로 설치까지 이어지는지
+    SOURCE_BUILD=1 run "Release 없음: 소스에서 tf 빌드 후 설치" "$k" 0 "LineageOS 첫 부팅" "1\n1\ny\n\n계속\ny\nyes\n$end"
+    if grep -q "source-${SOURCE_COMMIT:0:7}" "$LAST_WORK/tf.release" 2> /dev/null && grep -q "publish .*-c Release -r" "$LAST_WORK/tf-build/publish-args"; then
+        echo "통과  [$k] 고정 커밋 소스로 publish 하고 버전을 적음"; pass=$((pass + 1))
+    else echo "실패  [$k] 소스 빌드 기록이 예상과 다름"; failed=$((failed + 1)); fi
+    SOURCE_BUILD=1 run "Release 없음: 빌드를 거절하면 멈춤" "$k" 1 "사용자가 취소" "1\n1\nn\n$end"
 }
 
 make_copies
+make_fake_source
 suite bash
 if [ -n "${PWSH:-}" ]; then suite pwsh; else echo "(PWSH 가 없어 PowerShell 판은 건너뜀)"; fi
 echo

@@ -8,7 +8,7 @@
 
 기기에 실제로 읽고 쓰는 일은 공개 설치 도구 [`tf`](https://github.com/BeomyoonHeo/toss-front-stream-deck)가 합니다. 이 프로그램은 다음을 맡습니다.
 
-- `tf`를 GitHub Release에서 받아 SHA-256을 확인합니다.
+- `tf`를 GitHub Release에서 받아 SHA-256을 확인합니다. **Release에 `tf`가 없으면**(2026년 12월 현재 그렇습니다) 공개 소스를 고정된 커밋으로 받아 **그 PC에서 직접 빌드합니다.** .NET SDK는 작업 폴더 안에만 설치되며 관리자 권한이 필요 없습니다(처음 한 번, 5~10분).
 - 단계 순서를 지키고, 기기 연결을 자동으로 기다립니다.
 - 1세대 펌웨어를 검사해서, 확인되지 않은 조합이면 설치 전에 멈춥니다.
 
@@ -69,7 +69,7 @@ bash Install-Mac.command
 
 ## 진행 순서 (1·1.5세대)
 
-1. **tf 준비**: 최신 `builder-v*` Release를 받아 SHA-256을 확인합니다.
+1. **tf 준비**: 최신 `builder-v*` Release를 받아 SHA-256을 확인합니다. Release가 없으면 .NET 9 SDK를 작업 폴더에 설치하고 `tf`를 소스에서 빌드합니다.
 2. **`tf setup gen1`**: Rockchip 로더와 Windows USB 드라이버를 준비합니다.
 3. **MaskROM 연결**: 아래쪽 덮개만 열고 `BOOT`와 `VCC_1V8` 패드를 쇼트합니다. ([위치 사진](https://gall.dcinside.com/mgallery/board/view/?id=sunmitechnology&no=26))
    - 1세대는 쇼트를 유지한 채 **전원 버튼**을 누르고, 1.5세대는 전원선만 꽂습니다.
