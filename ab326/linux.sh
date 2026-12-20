@@ -80,6 +80,19 @@ ask_yes_no() {
         case "$a" in '') [ "$def" = y ]; return ;; y|yes|ㅛ) return 0 ;; n|no|ㅜ) return 1 ;; esac
     done
 }
+drain_input() {   # 기다리는 동안 눌린 키(Enter 등)를 버린다. 다음 질문에 잘못 들어가지 않게.
+    [ -t 0 ] || return 0      # 키보드 입력일 때만 (파일·파이프로 넣은 답은 버리지 않는다)
+    while IFS= read -r -t 0.2 _; do :; done 2> /dev/null || true
+}
+confirm_explicit() {   # 중요한 확인: 기본값 없이 y 또는 n 을 직접 입력해야 한다
+    local a
+    drain_input
+    while true; do
+        ask "$1 [y/n]"
+        a="$(printf '%s' "$REPLY" | tr '[:upper:]' '[:lower:]')"
+        case "$a" in y|yes|ㅛ) return 0 ;; n|no|ㅜ) return 1 ;; *) say '  y 또는 n 을 입력하세요.' ;; esac
+    done
+}
 run() {   # 명령을 기록하고 실행한다. 실패하면 0 이 아닌 코드를 돌려준다.
     log "실행: $*"
     "$@"
@@ -390,10 +403,19 @@ need_space() {   # $1 = 필요한 GB, $2 = 무엇을 위해
     [ "$free" -ge "$1" ] || die "디스크 여유 공간이 부족합니다 ($2 에 약 $1 GB 필요, 남은 공간 $free GB). 공간을 비운 뒤 다시 실행하세요."
 }
 
+backup_stamp() {   # 백업 파일이 바뀌었는지 알아보는 표시: 해시 파일 내용 + 크기 + 수정 시각
+    printf '%s %s\n' "$(cat "$DEB/stock/emmc.sha256" 2> /dev/null)" "$(stat -c '%s %Y' "$DEB/stock/emmc.img" 2> /dev/null)"
+}
+
 step_backup() {
     title '6단계: 16 GB 전체 백업 (조각마다 두 번 읽어 대조, 약 1시간)'
     local stock="$DEB/stock" start count total n=0 chunks
+    if [ -f "$stock/emmc.sha256" ] && [ -f "$BASE/backup-verified" ] && [ "$(cat "$BASE/backup-verified")" = "$(backup_stamp)" ]; then
+        ok '  이미 완료된 전체 백업이 있습니다 (지난번에 확인한 뒤 바뀌지 않음).'; return
+    fi
+    [ -f "$stock/emmc.sha256" ] && say '  이미 받은 백업이 있습니다. 손상되지 않았는지 확인하는 중입니다 (3~5분, 화면이 멈춘 것처럼 보입니다)...'
     if [ -f "$stock/emmc.sha256" ] && (cd "$stock" && sha256sum -c --status emmc.sha256 2> /dev/null); then
+        backup_stamp > "$BASE/backup-verified"
         ok '  이미 완료된 전체 백업이 있습니다 (SHA-256 재확인 통과).'; return
     fi
     need_space 30 '백업과 설치 이미지'
@@ -423,6 +445,7 @@ step_backup() {
     [ "$(jq -r .full_image_and_both_gpts_verified "$stock/layout-verified.json")" = true ] ||
         die '백업의 양쪽 GPT 검사가 통과하지 못했습니다 (0xCC 채움 등). 백업을 쓰면 안 됩니다.'
     (cd "$stock" && sha256sum emmc.img > emmc.sha256)
+    backup_stamp > "$BASE/backup-verified"
     ok "  전체 백업 완료: $stock/emmc.img"
 }
 
@@ -430,9 +453,18 @@ step_backup() {
 copy_backup_to_windows() {
     [ -d /mnt/c ] || return 0
     [ -n "${PLF_NO_WIN_COPY:-}" ] && return 0
-    if [ -f "$WIN_COPY/emmc.sha256" ] && (cd "$WIN_COPY" && sha256sum -c --status emmc.sha256 2> /dev/null); then
-        [ -f "$PLAN" ] && cp -f "$PLAN" "$WIN_COPY/" 2> /dev/null
-        return 0
+    if [ -f "$WIN_COPY/emmc.sha256" ]; then
+        if [ -f "$BASE/win-copy-verified" ]; then
+            [ -f "$PLAN" ] && cp -f "$PLAN" "$WIN_COPY/" 2> /dev/null
+            return 0
+        fi
+        say "  Windows 쪽 사본($WIN_COPY)을 확인하는 중입니다 (5~15분, 화면이 멈춘 것처럼 보입니다)..."
+        if (cd "$WIN_COPY" && sha256sum -c --status emmc.sha256 2> /dev/null); then
+            touch "$BASE/win-copy-verified"; ok '  Windows 쪽 사본 확인 완료'
+            [ -f "$PLAN" ] && cp -f "$PLAN" "$WIN_COPY/" 2> /dev/null
+            return 0
+        fi
+        warn 'Windows 쪽 사본이 온전하지 않습니다.'
     fi
     say ''
     say "  원본 백업을 Windows 쪽($WIN_COPY)에도 한 부 보관할 수 있습니다 (약 16 GB, 몇 분)."
@@ -442,7 +474,7 @@ copy_backup_to_windows() {
     if [ -n "$free" ] && [ "$free" -lt 20 ]; then warn "Windows 드라이브 여유 공간이 부족해($free GB) 보관을 건너뜁니다."; return 0; fi
     if mkdir -p "$WIN_COPY" && cp -f "$DEB/stock/emmc.img" "$DEB/stock/emmc.sha256" "$DEB/stock/prefix-a.img" "$DEB/stock/prefix-b.img" "$BASE/serial" "$WIN_COPY/" &&
         (cd "$WIN_COPY" && sha256sum -c --status emmc.sha256); then
-        ok "  보관·확인 완료: $WIN_COPY"
+        touch "$BASE/win-copy-verified"; ok "  보관·확인 완료: $WIN_COPY"
     else
         warn 'Windows 쪽 보관에 실패했습니다. WSL 안의 백업은 그대로 있습니다.'
     fi
@@ -459,10 +491,18 @@ BUILDER='build_android15_ab326.py'
 
 # 백업을 가이드 고정값과 비교한다 (읽기만 함). 막히는 이유를 이미지 만들기 전에 알려 준다.
 step_inspect() {
-    title '7단계 준비: 백업을 가이드가 검증한 ab326 과 비교 (PC 파일만 읽음)'
+    title '7단계 준비: 백업을 가이드가 검증한 ab326 과 비교 (PC 파일만 읽음, 몇 분)'
     [ -f "$INSPECT" ] || { warn "검사 프로그램이 없습니다: $INSPECT (건너뜀)"; return 0; }
-    "$PY" "$INSPECT" "$PLF" "$DEB/stock/emmc.img" "$BASE/inspect.json"
-    case $? in
+    local code
+    if [ -f "$BASE/inspect.json" ] && [ -f "$BASE/inspect-result" ] && [ "$(sed -n 2,\$p "$BASE/inspect-result")" = "$(backup_stamp)" ]; then
+        code="$(head -n 1 "$BASE/inspect-result")"
+        ok "  같은 백업으로 이미 검사했습니다 (결과 코드 $code). 다시 검사하지 않습니다."
+    else
+        "$PY" "$INSPECT" "$PLF" "$DEB/stock/emmc.img" "$BASE/inspect.json"
+        code=$?
+        case "$code" in 0|2|3|4) { echo "$code"; backup_stamp; } > "$BASE/inspect-result" ;; esac
+    fi
+    case $code in
         0) ok '  모든 고정값이 가이드와 같습니다.' ;;
         2)
             say ''
@@ -495,7 +535,7 @@ accept_own_boot() {
         warn '이 조합(이 기기의 ramdisk + Android 15)은 아직 아무도 실기에서 시험하지 않았습니다. 부팅되지 않을 수 있습니다.'
         say '   - 부팅되지 않아도 U-Boot·Trust·vbmeta 는 건드리지 않으므로, 초기화 버튼 + 전원으로 다시 들어가'
         say '     Restore-ab326-Windows.bat 으로 원본 백업을 되돌리는 길이 남습니다. (복원도 가이드에서 실기 미검증)'
-        ask_yes_no '  위 내용을 이해했고 진행할까요?' n || die '진행하지 않기로 하셨습니다. 기기에는 아무것도 쓰지 않았습니다.'
+        confirm_explicit '  위 내용을 이해했고 진행할까요?' || die '진행하지 않기로 하셨습니다. 기기에는 아무것도 쓰지 않았습니다.'
         printf '%s\n' "$sha" > "$OWN_BOOT_MARK"
     fi
     # 생성기 사본: boot 고정값 한 줄만 바꾸고, 다른 줄이 하나도 바뀌지 않았는지 확인한다
@@ -541,7 +581,7 @@ step_flash() {
     say '   - super, userdata, metadata, cache, boot, 양쪽 GPT 를 씁니다. (U-Boot·Trust·vbmeta·misc 는 그대로)'
     say '   - 토스 결제 앱과 기기의 모든 데이터가 지워집니다. 16 MiB 마다 다시 읽어 비교하며, 수십 분 걸릴 수 있습니다.'
     say '   - 진행 중에는 전원·USB 를 건드리지 말고, 이 창을 닫거나 Ctrl+C 를 누르지 마세요. PC 절전도 막아 두세요.'
-    ask_yes_no '  기기에 쓰기 시작할까요?' n || die '설치 전에 멈췄습니다. 기기에는 아무것도 쓰지 않았습니다.'
+    confirm_explicit '  기기에 쓰기 시작할까요?' || die '설치 전에 멈췄습니다. 기기에는 아무것도 쓰지 않았습니다.'
     printf '%s\n' "$(date '+%F %T')" > "$APPLY_MARK"
     trap '' INT TERM        # 기록 도중 Ctrl+C 로 조각이 반쯤 써지지 않게 막는다 (자식 프로세스에도 적용)
     (cd "$AND" && run "$PY" flash_android15_ab326.py apply --erase-userdata --rk "$RK" --plan "$PLAN")
@@ -575,7 +615,7 @@ do_restore() {
     say ''
     color "$c_bold" '  원본 백업을 다시 씁니다 (userdata, super, metadata, cache, boot, 양쪽 GPT).'
     say '   - 진행 중에는 전원·USB 를 건드리지 말고, 이 창을 닫거나 Ctrl+C 를 누르지 마세요.'
-    ask_yes_no '  원본 백업을 다시 쓰기 시작할까요?' n || die '복원 전에 멈췄습니다.'
+    confirm_explicit '  원본 백업을 다시 쓰기 시작할까요?' || die '복원 전에 멈췄습니다.'
     trap '' INT TERM
     (cd "$AND" && run "$PY" flash_android15_ab326.py restore --erase-userdata --rk "$RK" --plan "$PLAN")
     local code=$?
