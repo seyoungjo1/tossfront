@@ -122,12 +122,18 @@
   }
 
   // ── 일정 받기 ──
-  // 올리기 프로그램(uploader/upload-calendar.bat)이 <경로>Meta.json 에 {hash, updatedAt, checkedAt} 을 함께 올리면
+  // PC 의 dswcal(0.6.0~)이 calendarMeta 에 {hash, updatedAt, checkedAt} 을 함께 올리면
   // 1분마다 그 작은 것(몇십 바이트)만 보고, hash 가 바뀌었을 때만 큰 데이터를 받는다.
   // Meta 가 없으면 설정한 간격(기본 5분)마다 통째로 받는다. 받기에 실패하면 마지막으로 받은 것을 계속 보여 준다.
   var EVENTS = [], COLUMNS = [], lastOk = 0, lastErr = '', usingSample = false;
   var dataHash = '', srcUpdated = 0, srcChecked = 0, metaMode = null, metaTried = 0, lastFull = 0, pollT = 0;
-  function metaUrl(u) { return /\.json(\?|$)/.test(u) ? u.replace(/\.json(\?|$)/, 'Meta.json$1') : ''; }
+  // 주소 두 가지:
+  //  · 일정판 주소(끝이 .json 이 아님, dswcal 이 올리는 곳): <주소>/calendar/v.json · /calendarMeta/v.json · /memo/v.json
+  //  · JSON 파일 주소(끝이 .json): 그 파일 · 옆의 …Meta.json (메모 없음)
+  function boardBase() { var u = S.url || ''; return u && !/\.json(\?|$)/.test(u) ? u.replace(/\/+$/, '') : ''; }
+  function dataUrl() { var b = boardBase(); return b ? b + '/calendar/v.json' : S.url; }
+  function metaUrl() { var b = boardBase(); return b ? b + '/calendarMeta/v.json' : (/\.json(\?|$)/.test(S.url) ? S.url.replace(/\.json(\?|$)/, 'Meta.json$1') : ''); }
+  function memoUrl() { var b = boardBase(); return b ? b + '/memo/v.json' : ''; }
   function bust(u) { return u + (u.indexOf('?') >= 0 ? '&' : '?') + '_t=' + Date.now(); }
   function applyData(text) {
     var obj = text;
@@ -147,7 +153,7 @@
   }
   function fetchFull() {
     usingSample = !S.url;
-    var url = S.url ? bust(S.url) : 'sample/CustomEventList.json';
+    var url = S.url ? bust(dataUrl()) : 'sample/CustomEventList.json';
     return fetch(url, { cache: 'no-store' }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.text();
@@ -165,7 +171,7 @@
   }
   /* Meta 를 보고 필요할 때만 큰 데이터를 받는다. 돌려주는 값: Meta 를 쓸 수 있으면 true */
   function checkMeta() {
-    var mu = metaUrl(S.url);
+    var mu = metaUrl();
     metaTried = Date.now();
     if (!mu) return Promise.resolve(false);
     return fetch(bust(mu), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (m) {
@@ -179,8 +185,28 @@
       return metaMode === true;                         // 이미 Meta 를 쓰던 중이면 다음 분에 다시
     });
   }
+  // ── 메모 (dswcal 의 memo.bat 에서 보낸 것) ──
+  var MEMOS = [], SAMPLE_MEMOS = [
+    { text: '오늘 15시 HACCP 교육 — 3층 강당\n외부 강사 방문', color: 'purple' },
+    { text: '금요일 점심 구내식당 휴무', color: 'orange' },
+    { text: 'PC 의 memo.bat 으로 쓴 메모가 여기에 나옵니다', color: 'gray' },
+  ];
+  function fetchMemo() {
+    var mu = memoUrl();
+    if (!mu) { MEMOS = usingSample || !S.url ? SAMPLE_MEMOS : []; renderMemo(); return Promise.resolve(); }
+    return fetch(bust(mu), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
+      var it = v && v.items;
+      MEMOS = Array.isArray(it) ? it : it && typeof it === 'object' ? Object.keys(it).map(function (k) { return it[k]; }) : [];
+      try { localStorage.setItem('tfcal.memo', JSON.stringify({ url: S.url, items: MEMOS })); } catch (e) { /* 무시 */ }
+      renderMemo();
+    }).catch(function () {
+      if (!MEMOS.length) { try { var c = JSON.parse(localStorage.getItem('tfcal.memo') || 'null'); if (c && c.url === S.url) MEMOS = c.items || []; } catch (e) { /* 무시 */ } }
+      renderMemo();
+    });
+  }
   function poll() {
     clearTimeout(pollT);
+    fetchMemo();
     var p;
     if (!S.url) p = fetchFull();
     else if (metaMode === false && Date.now() - metaTried < 3600000) p = fetchFull();   // Meta 가 없던 주소도 1시간마다 다시 확인
@@ -215,7 +241,29 @@
   // ── 그리기 ──
   var viewMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1), selDay = dayStart(new Date());
   var rolling = true;                                  // 기본: 이번 주부터 5주. ‹ › 를 누르면 달 단위로 본다
-  function render() { renderHead(); renderHero(); renderAway(); renderToday(); renderUpcoming(); renderMonth(); status(); }
+  function render() { renderHead(); renderHero(); renderMemo(); renderAway(); renderToday(); renderUpcoming(); renderMonth(); status(); }
+
+  /* 메모 칸: 보일 마지막 날이 지난 것은 숨기고, 칸을 넘치면 6초마다 한 쪽씩 넘긴다 */
+  var MEMO_COLORS = { blue: '#3182f6', red: '#f04452', orange: '#ff8a00', green: '#03b26c', purple: '#8b5cf6', gray: '#8b95a1' };
+  var memoPage = 0;
+  function renderMemo() {
+    var today = ymd(new Date()), list = MEMOS.filter(function (m) { return m && m.text && (!m.until || m.until >= today); });
+    $('memoCount').textContent = list.length ? list.length : '';
+    var box = $('memoList');
+    if (!list.length) { box.innerHTML = '<div class="m-empty">메모가 없습니다</div>'; return; }
+    box.innerHTML = list.map(function (m) {
+      return '<div class="mi" style="--c:' + (MEMO_COLORS[m.color] || MEMO_COLORS.blue) + '"><i></i><span>' + esc(m.text).replace(/\n/g, '<br>') + '</span></div>';
+    }).join('');
+    box.scrollTop = 0; memoPage = 0;
+  }
+  setInterval(function () {
+    var box = $('memoList');
+    if (!box || box.scrollHeight <= box.clientHeight + 4) return;
+    memoPage++;
+    var top = memoPage * (box.clientHeight - 8);
+    if (top >= box.scrollHeight - 4) { memoPage = 0; top = 0; }
+    box.scrollTo({ top: top, behavior: 'smooth' });
+  }, 6000);
 
   /* 지금 진행 중이거나 다음에 올 일정 하나를 크게 */
   function renderHero() {
@@ -232,7 +280,7 @@
     el.onclick = e ? function () { openEvent(e); } : null;
     if (!e) {
       el.className = 'hero idle';
-      el.innerHTML = '<div class="chip"><i></i>지금</div><div class="ti">2주 안에 남은 시간 일정이 없습니다</div>';
+      el.innerHTML = '<div class="cap">스케줄</div><div class="chip"><i></i>지금</div><div class="ti">2주 안에 남은 시간 일정이 없습니다</div>';
       return;
     }
     el.className = 'hero ' + (cur ? 'now' : 'next');
@@ -243,7 +291,7 @@
     meta.push('<b>' + hm(e.start) + (e.end && e.end > e.start ? ' – ' + hm(e.end) : '') + '</b>');
     if (e.location) meta.push(esc(e.location));
     if (who(e)) meta.push(esc(who(e)));
-    el.innerHTML = '<div class="chip"><i></i>' + esc(chip) + '</div><div class="ti">' + esc(e.title) + '</div><div class="mt">' + meta.join(' · ') + '</div>' +
+    el.innerHTML = '<div class="cap">스케줄</div><div class="chip"><i></i>' + esc(chip) + '</div><div class="ti">' + esc(e.title) + '</div><div class="mt">' + meta.join(' · ') + '</div>' +
       (cur ? '<span class="prog" style="width:' + (Math.max(0, Math.min(1, (now - sp[0]) / (sp[1] - sp[0]))) * 100).toFixed(1) + '%"></span>' : '');
   }
 
@@ -486,8 +534,8 @@
     var ex = EVENTS.filter(function (e) { return e.cols && Object.keys(e.cols).length; })[0], sample = '';
     if (ex) sample = Object.keys(ex.cols).map(function (k) { return k + ' = ' + ex.cols[k].list.join(' | '); }).join('\n');
     openSheet('<h2>설정</h2><div class="form">' +
-      '<label>일정 데이터 주소 (JSON)</label><input id="fUrl" placeholder="https://….firebasedatabase.app/dswcal/calendar.json" value="' + esc(S.url) + '">' +
-      '<div class="help">PC 올리기 프로그램(upload-calendar.bat)이 올린 경로 끝에 .json 을 붙인 주소입니다. 그 옆 …Meta.json 이 있으면 1분마다 확인하고 바뀔 때만 받습니다. 비우면 예시 일정을 보여 줍니다.</div>' +
+      '<label>일정판 주소</label><input id="fUrl" placeholder="https://<프로젝트>-default-rtdb.<지역>.firebasedatabase.app/tossfront/osan" value="' + esc(S.url) + '">' +
+      '<div class="help">PC 의 dswcal(cert.bat 화면 → 토스 프론트 일정판)에 나온 <b>일정판 주소</b>를 그대로 넣습니다. 1분마다 바뀜 표시와 메모를 보고, 일정이 바뀌었을 때만 전체를 받습니다. JSON 파일 주소(끝이 .json)도 됩니다. 비우면 예시를 보여 줍니다.</div>' +
       '<label>화면</label><div class="row3">' + sel('fTheme', S.theme, [['light', '밝은 화면'], ['dark', '어두운 화면']]) +
       sel('fLayout', S.layout, [['auto', '방향 자동'], ['port', '세로'], ['land', '가로']]) +
       '<input id="fRef" type="number" min="1" max="120" value="' + esc(S.refreshMin) + '" title="새로 받기 간격(분)"></div>' +
