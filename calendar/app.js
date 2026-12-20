@@ -130,7 +130,14 @@
   // 주소 두 가지:
   //  · 일정판 주소(끝이 .json 이 아님, dswcal 이 올리는 곳): <주소>/calendar/v.json · /calendarMeta/v.json · /memo/v.json
   //  · JSON 파일 주소(끝이 .json): 그 파일 · 옆의 …Meta.json (메모 없음)
-  function boardBase() { var u = S.url || ''; return u && !/\.json(\?|$)/.test(u) ? u.replace(/\/+$/, '') : ''; }
+  // 보드 이름만 넣으면(예: k3f9x2m7q8ab) 일정판 전용 Firebase 프로젝트의 tossfront/<보드 이름> 으로 본다
+  var DEFAULT_DB = 'https://calandar-80762-default-rtdb.asia-southeast1.firebasedatabase.app';
+  function boardBase() {
+    var u = (S.url || '').trim();
+    if (!u || /\.json(\?|$)/.test(u)) return '';
+    if (!/^https?:\/\//i.test(u)) return DEFAULT_DB + '/' + (u.indexOf('/') >= 0 ? u.replace(/^\/+|\/+$/g, '') : 'tossfront/' + u);
+    return u.replace(/\/+$/, '');
+  }
   function dataUrl() { var b = boardBase(); return b ? b + '/calendar/v.json' : S.url; }
   function metaUrl() { var b = boardBase(); return b ? b + '/calendarMeta/v.json' : (/\.json(\?|$)/.test(S.url) ? S.url.replace(/\.json(\?|$)/, 'Meta.json$1') : ''); }
   function memoUrl() { var b = boardBase(); return b ? b + '/memo/v.json' : ''; }
@@ -578,8 +585,8 @@
     var holTxt = HOL_SRC.years.length ? '공식 자료(한국천문연구원 특일 정보) ' + HOL_SRC.years.join('·') + '년 + 그 밖의 해는 앱에 들어 있는 표'
       : '앱에 들어 있는 표 (' + (window.HOLIDAYS_UNTIL || '') + '년까지) — PC 의 dswcal 에 공휴일 인증키를 넣으면 공식 자료로 바뀝니다';
     openSheet('<h2>설정</h2><div class="form">' + '<div class="help" style="margin-top:0">공휴일: ' + esc(holTxt) + '</div>' +
-      '<label>일정판 주소</label><input id="fUrl" placeholder="https://<프로젝트>-default-rtdb.<지역>.firebasedatabase.app/tossfront/osan" value="' + esc(S.url) + '">' +
-      '<div class="help">PC 의 dswcal(cert.bat 화면 → 토스 프론트 일정판)에 나온 <b>일정판 주소</b>를 그대로 넣습니다. 1분마다 바뀜 표시와 메모를 보고, 일정이 바뀌었을 때만 전체를 받습니다. JSON 파일 주소(끝이 .json)도 됩니다. 비우면 예시를 보여 줍니다.</div>' +
+      '<label>일정판 주소 (보드 이름)</label><input id="fUrl" placeholder="보드 이름 12자 (예: k3f9x2m7q8ab) 또는 전체 주소" value="' + esc(S.url) + '" autocapitalize="off" autocorrect="off" spellcheck="false">' +
+      '<div class="help">PC 의 dswcal(cert.bat 화면 → 토스 프론트 일정판)에 나온 <b>보드 이름</b>만 넣으면 됩니다 (일정판 전용 Firebase). 1분마다 바뀜 표시와 메모를 보고, 일정이 바뀌었을 때만 전체를 받습니다. 랜 케이블로만 받으면 비워 두세요.</div>' +
       '<label>화면</label><div class="row3">' + sel('fTheme', S.theme, [['light', '밝은 화면'], ['dark', '어두운 화면']]) +
       sel('fLayout', S.layout, [['auto', '방향 자동'], ['port', '세로'], ['land', '가로']]) +
       '<input id="fRef" type="number" min="1" max="120" value="' + esc(S.refreshMin) + '" title="새로 받기 간격(분)"></div>' +

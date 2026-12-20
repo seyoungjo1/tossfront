@@ -50,7 +50,9 @@ dswcal ──▶ <일정판 주소>/calendar (바뀌었을 때만) · /calendarM
 토스 프론트 ── 1분마다 calendarMeta · memo 확인 → 일정이 바뀌었으면 그때만 전체를 받음
 ```
 
-- 일정판 [설정] 의 **일정판 주소**에 dswcal 화면에 나온 주소(`https://…firebasedatabase.app/tossfront/osan`)를 넣습니다. 규칙은 dswcal README 의 'Firebase 규칙'.
+- 일정판 전용 Firebase 프로젝트 `calandar-80762` (`https://calandar-80762-default-rtdb.asia-southeast1.firebasedatabase.app`) 가 기본입니다. REST 로만 읽고 쓰므로 Firebase JS SDK · apiKey 는 필요 없습니다.
+- 일정판 [설정] 의 **일정판 주소** 칸에는 dswcal 화면에 나온 **보드 이름**(12자)만 넣습니다. 전체 주소를 넣어도 됩니다.
+- 규칙: 저장소의 `firebase/database.rules.json` 을 Firebase 콘솔 → Realtime Database → 규칙에 통째로 붙여 넣고, `여기에-쓰기-비밀번호` 세 곳을 같은 비밀번호로 바꿔 게시합니다. 읽기는 `tossfront/<보드 이름>/…/v` 만 열리므로 보드 이름이 곧 읽기 열쇠입니다.
 - 반영 시간 = dswcal 실행 간격 + 최대 1분. 전송량은 한 달 수십 MB (무료 한도 10GB).
 - JSON 파일 주소(끝이 `.json`)도 됩니다 (옆의 `…Meta.json` 이 있으면 1분마다, 없으면 설정한 간격마다 통째로).
 
@@ -62,7 +64,7 @@ dswcal ──▶ <일정판 주소>/calendar (바뀌었을 때만) · /calendarM
 - 받기에 실패하거나 PC 가 꺼져 있으면 마지막으로 받은 일정·메모를 계속 보여 줍니다. 하루 넘게 새로 받지 못하면 바닥 줄에 알립니다.
 - 메모는 '보일 마지막 날' 이 지나면 저절로 숨고, 칸을 넘치면 6초마다 한 쪽씩 넘어갑니다.
 
-> Firebase 를 쓰면 일정이 공개 읽기 자리에 올라가므로 일정판 주소의 마지막 이름(`osan` 자리)을 짐작하기 어렵게 정하세요. 랜 직접은 밖으로 나가지 않습니다.
+> Firebase 를 쓰면 보드 이름을 아는 사람은 일정을 읽을 수 있습니다. dswcal 이 만들어 주는 무작위 12자를 그대로 쓰고 밖에 적어 두지 마세요. 랜 직접은 밖으로 나가지 않습니다.
 > TV relay(tvrelay) 의 Firebase 중계는 AES-256-GCM 으로 암호화되고 TV 가 가져가면 지워지므로, 이 앱이 거기서 읽을 수는 없습니다.
 
 ## 데이터 형식
