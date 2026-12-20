@@ -17,7 +17,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   -webkit-tap-highlight-color: transparent; user-select: none; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 #stage { position: absolute; left: 0; top: 0; width: 800px; height: 1280px; transform-origin: 0 0;
-  display: grid; grid-template-rows: 220px 1fr 470px 46px; gap: 14px; padding: 22px 24px 10px; transition: translate 1s; }
+  display: grid; grid-template-rows: 190px 1fr 440px 40px; gap: 14px; padding: 22px 24px 10px; transition: translate 1s; }
 
 /* ── 위: 시계 · 날씨 ── */
 .top { display: flex; justify-content: space-between; align-items: center; }
@@ -40,8 +40,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .sec-head.small { margin-top: 14px; margin-bottom: 8px; }
 .count { font-size: 22px; color: var(--accent); font-weight: 700; }
 .list { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; -webkit-overflow-scrolling: touch; }
-#todayList { flex: 1 1 auto; }
-.list.compact { flex: 0 0 auto; max-height: 200px; gap: 6px; }
+#todayList { flex: 1 1 auto; min-height: 220px; }
+.list.compact { flex: 0 0 auto; max-height: 150px; gap: 6px; }
 .ev { flex: 0 0 auto; display: grid; grid-template-columns: 132px 1fr; gap: 14px; align-items: center; text-align: left; width: 100%;
   background: var(--panel2); border: 1px solid transparent; border-radius: 18px; padding: 16px 18px; position: relative; overflow: hidden; }
 .ev:active { transform: scale(.99); }
@@ -59,7 +59,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .ev.done { opacity: .45; }
 .ev .bar { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--now); }
 .ev.allday .t { color: var(--accent); }
-.compact .ev { grid-template-columns: 112px 1fr; padding: 10px 14px; border-radius: 14px; }
+.compact .ev { grid-template-columns: 150px 1fr; padding: 10px 14px; border-radius: 14px; }
 .compact .ev .t { font-size: 17px; color: var(--sub); font-weight: 600; }
 .compact .ev .ti { font-size: 20px; -webkit-line-clamp: 1; }
 .empty { color: var(--faint); font-size: 22px; text-align: center; padding: 26px 0; }
