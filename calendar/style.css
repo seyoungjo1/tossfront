@@ -232,3 +232,8 @@ body.port .hero .chip { font-size: 16px; }
 .m-empty { color: var(--t4); font-size: 17px; font-weight: 600; padding-top: 8px; }
 body.land .memo { min-height: 0; max-height: 150px; }
 body.land .hero { min-height: 0; }
+
+/* 회사 로고 (대상) — 날짜 왼쪽 */
+.hd-l { display: flex; align-items: center; gap: 18px; min-width: 0; }
+.hd-logo { height: 72px; width: auto; display: block; flex: none; }
+body.land .hd-logo { height: 58px; }
