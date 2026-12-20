@@ -95,12 +95,14 @@ need_root() { [ "$(id -u)" = 0 ] || [ -n "${PLF_ALLOW_NONROOT:-}" ] || die 'root
 # 결과: "모드 시리얼" 한 줄. 모드: stock(순정 Loader) / reader(RAM reader) / fastboot / maskrom / other / none / many
 usb_state() {
     local d vid pid product serial found=0 line=''
+    LAST_USB='-'
     for d in "$SYSFS_USB"/*; do
         [ -f "$d/idVendor" ] || continue
         vid="$(cat "$d/idVendor" 2> /dev/null)"; pid="$(cat "$d/idProduct" 2> /dev/null)"
         case "$vid:$pid" in 2207:330c|18d1:d00d) ;; *) continue ;; esac
         product="$(cat "$d/product" 2> /dev/null || true)"; serial="$(cat "$d/serial" 2> /dev/null || true)"
         found=$((found + 1))
+        LAST_USB="$vid:$pid product=\"$product\" serial=$serial bcdDevice=$(cat "$d/bcdDevice" 2> /dev/null || true)"
         if [ "$vid:$pid" = 18d1:d00d ]; then line="fastboot $serial"
         elif [ "$product" = 'USB download gadget' ]; then line="stock $serial"
         elif [ "$product" = 'PLF00 RAM backup' ]; then line="reader $serial"
@@ -124,7 +126,7 @@ wait_mode() {
                 maskrom) warn 'MaskROM 으로 잡혔습니다. ab326 은 MaskROM 경로(패드 쇼트)를 쓰면 안 됩니다. 전원과 USB 를 모두 뽑고 위의 방법(초기화 버튼 + 전원 버튼)으로 다시 하세요.' ;;
                 stock) [ "$want" = reader ] && warn '순정 Loader 로 잡혔습니다. RAM reader 상태가 아닙니다.' ;;
                 fastboot) color "$c_dim" '  Fastboot 모드 (RAM reader 로 넘어가는 중일 수 있습니다)' ;;
-                other) warn "알 수 없는 Rockchip 모드입니다: $state" ;;
+                other) warn "알 수 없는 Rockchip 모드입니다 ($LAST_USB). 이 줄을 그대로 알려 주세요. 기기에는 아무것도 쓰지 않았습니다." ;;
             esac
             last="$mode"
         fi
@@ -449,7 +451,7 @@ main() {
     need_root
     mkdir -p "$DEB/stock" "$DEB/out" "$DEB/logs" "$AND/out" 2> /dev/null || true
     case "$cmd" in
-        status) say "USB 상태: $(usb_state)"; return 0 ;;
+        status) LAST_USB='-'; say "USB 상태: $(usb_state)"; usb_state > /dev/null; say "USB 정보: $LAST_USB"; return 0 ;;
         restore) step_deps; step_guide; step_tools; do_restore; return 0 ;;
         install) ;;
         *) die "알 수 없는 명령: $cmd (install|restore|status)" ;;
