@@ -1,0 +1,122 @@
+/* 토스 프론트 세로 화면(800×1280) 기준. 다른 크기에서는 #stage 를 통째로 늘이거나 줄인다(app.js fit). */
+:root {
+  --bg: #0f1216; --panel: #171b21; --panel2: #1e232b; --line: #2a3039;
+  --text: #eef1f4; --sub: #9aa4b1; --faint: #5f6977;
+  --accent: #3d8bfd; --accent-soft: rgba(61, 139, 253, .16);
+  --now: #22c55e; --sun: #ff6b6b; --sat: #6ea8fe; --warn: #f5b041;
+}
+body.light {
+  --bg: #f3f5f8; --panel: #ffffff; --panel2: #f6f8fb; --line: #e3e7ed;
+  --text: #191f28; --sub: #6b7684; --faint: #a3acb9;
+  --accent: #3182f6; --accent-soft: rgba(49, 130, 246, .12);
+  --now: #16a34a; --sun: #f04452; --sat: #3182f6; --warn: #d97706;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
+  font-family: "Pretendard", "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent; user-select: none; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+#stage { position: absolute; left: 0; top: 0; width: 800px; height: 1280px; transform-origin: 0 0;
+  display: grid; grid-template-rows: 220px 1fr 470px 46px; gap: 14px; padding: 22px 24px 10px; transition: translate 1s; }
+
+/* ── 위: 시계 · 날씨 ── */
+.top { display: flex; justify-content: space-between; align-items: center; }
+.clock .time { font-size: 112px; font-weight: 800; letter-spacing: -4px; line-height: 1; font-variant-numeric: tabular-nums; }
+.clock .date { font-size: 30px; font-weight: 600; color: var(--sub); margin-top: 10px; }
+.clock .holiday { font-size: 24px; font-weight: 700; color: var(--sun); margin-top: 4px; min-height: 30px; }
+.wx { display: flex; align-items: center; gap: 14px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 24px; padding: 18px 22px; min-width: 268px; }
+.wx-ico svg { width: 74px; height: 74px; color: var(--accent); }
+.wx-temp { font-size: 46px; font-weight: 800; line-height: 1; }
+.wx-desc { font-size: 20px; color: var(--sub); margin-top: 6px; }
+.wx-hl { font-size: 17px; color: var(--faint); margin-top: 4px; }
+
+/* ── 가운데: 오늘의 일정 ── */
+.today { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 28px; padding: 20px 20px 14px; }
+.sec-head { display: flex; align-items: baseline; gap: 10px; margin: 0 4px 12px; }
+.sec-head h2 { margin: 0; font-size: 30px; font-weight: 800; }
+.sec-head h3 { margin: 0; font-size: 22px; font-weight: 700; color: var(--sub); }
+.sec-head.small { margin-top: 14px; margin-bottom: 8px; }
+.count { font-size: 22px; color: var(--accent); font-weight: 700; }
+.list { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; -webkit-overflow-scrolling: touch; }
+#todayList { flex: 1 1 auto; }
+.list.compact { flex: 0 0 auto; max-height: 200px; gap: 6px; }
+.ev { flex: 0 0 auto; display: grid; grid-template-columns: 132px 1fr; gap: 14px; align-items: center; text-align: left; width: 100%;
+  background: var(--panel2); border: 1px solid transparent; border-radius: 18px; padding: 16px 18px; position: relative; overflow: hidden; }
+.ev:active { transform: scale(.99); }
+.ev::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: var(--c, var(--accent)); }
+.ev .t { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.ev .t small { display: block; font-size: 17px; font-weight: 500; color: var(--sub); }
+.ev .ti { font-size: 25px; font-weight: 700; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; display: -webkit-box;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ev .lo { font-size: 18px; color: var(--sub); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev .tag { position: absolute; top: 10px; right: 12px; font-size: 15px; font-weight: 800; padding: 3px 10px; border-radius: 99px; }
+.ev.now { border-color: var(--now); }
+.ev.now .tag { background: var(--now); color: #fff; }
+.ev.next { border-color: var(--accent); }
+.ev.next .tag { background: var(--accent); color: #fff; }
+.ev.done { opacity: .45; }
+.ev .bar { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--now); }
+.ev.allday .t { color: var(--accent); }
+.compact .ev { grid-template-columns: 112px 1fr; padding: 10px 14px; border-radius: 14px; }
+.compact .ev .t { font-size: 17px; color: var(--sub); font-weight: 600; }
+.compact .ev .ti { font-size: 20px; -webkit-line-clamp: 1; }
+.empty { color: var(--faint); font-size: 22px; text-align: center; padding: 26px 0; }
+
+/* ── 아래: 달력 ── */
+.month { background: var(--panel); border: 1px solid var(--line); border-radius: 28px; padding: 16px 18px 14px;
+  display: flex; flex-direction: column; min-height: 0; }
+.m-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.m-title { font-size: 28px; font-weight: 800; flex: 1; text-align: center; }
+.nav { width: 56px; height: 48px; font-size: 38px; line-height: 1; color: var(--sub); border-radius: 14px; }
+.nav:active, .pill:active { background: var(--panel2); }
+.pill { font-size: 19px; font-weight: 700; padding: 8px 16px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
+.dow { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: 17px; font-weight: 700; color: var(--faint); padding: 4px 0 6px; }
+.dow .sun { color: var(--sun); } .dow .sat { color: var(--sat); }
+.grid { flex: 1; display: grid; grid-template-columns: repeat(7, 1fr); grid-auto-rows: 1fr; gap: 4px; min-height: 0; }
+.day { border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 6px;
+  font-size: 23px; font-weight: 700; position: relative; }
+.day.out { color: var(--faint); opacity: .45; }
+.day.sun, .day.hol { color: var(--sun); }
+.day.sat { color: var(--sat); }
+.day.today { background: var(--accent); color: #fff; }
+.day.sel:not(.today) { background: var(--accent-soft); }
+.day .hn { font-size: 11px; font-weight: 600; line-height: 1.1; margin-top: 1px; max-width: 100%; overflow: hidden; white-space: nowrap; }
+.day .dots { display: flex; gap: 4px; margin-top: auto; margin-bottom: 7px; }
+.day .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); display: block; }
+.day.today .dots i { box-shadow: 0 0 0 2px #fff; }
+.day .more { font-size: 11px; font-weight: 700; margin-top: auto; margin-bottom: 4px; }
+
+/* ── 바닥줄 ── */
+.foot { display: flex; align-items: center; justify-content: space-between; color: var(--faint); font-size: 16px; padding: 0 6px; }
+.foot .warn { color: var(--warn); }
+.gear { font-size: 16px; color: var(--sub); padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line); }
+
+/* ── 아래에서 올라오는 창 ── */
+.sheet { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); display: flex; align-items: flex-end; justify-content: center; z-index: 10; }
+.sheet[hidden] { display: none; }
+.sheet-card { background: var(--panel); color: var(--text); width: 100%; max-width: 800px; max-height: 92vh; overflow-y: auto;
+  border-radius: 28px 28px 0 0; padding: 28px 28px 34px; position: relative; font-size: 20px; }
+.close { position: absolute; right: 18px; top: 14px; font-size: 40px; color: var(--sub); width: 56px; height: 56px; }
+.sheet h2 { margin: 0 60px 6px 0; font-size: 30px; font-weight: 800; line-height: 1.3; }
+.sheet .meta { color: var(--sub); font-size: 21px; line-height: 1.6; }
+.qr { display: flex; flex-direction: column; align-items: center; margin-top: 18px; }
+.qr canvas, .qr img { width: 340px; height: 340px; image-rendering: pixelated; background: #fff; padding: 14px; border-radius: 18px; }
+.qr p { color: var(--sub); font-size: 18px; text-align: center; margin: 12px 0 0; line-height: 1.5; }
+.seg { display: flex; gap: 8px; justify-content: center; margin-top: 14px; }
+.seg button { padding: 9px 16px; border-radius: 99px; border: 1px solid var(--line); font-size: 17px; color: var(--sub); }
+.seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.form label { display: block; font-size: 17px; color: var(--sub); margin: 16px 0 6px; }
+.form input, .form select { width: 100%; font: inherit; font-size: 19px; padding: 12px 14px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--panel2); color: var(--text); }
+.form .row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.form .help { font-size: 15px; color: var(--faint); margin-top: 6px; line-height: 1.5; user-select: text; }
+.form .btns { display: flex; gap: 10px; margin-top: 22px; }
+.form .btns button { flex: 1; padding: 14px; border-radius: 14px; font-size: 19px; font-weight: 700; background: var(--panel2); border: 1px solid var(--line); }
+.form .btns .primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+pre.cols { font-size: 14px; background: var(--panel2); border-radius: 12px; padding: 12px; white-space: pre-wrap; color: var(--sub); max-height: 220px; overflow: auto; user-select: text; }
+
+/* 밤에는 화면을 어둡게 (번인·눈부심) */
+.dim { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 2s; z-index: 5; }
+body.night .dim { opacity: .55; }
