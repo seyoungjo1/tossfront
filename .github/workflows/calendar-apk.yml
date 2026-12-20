@@ -11,6 +11,28 @@ concurrency:
   group: calendar-apk-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  lan:
+    # PC(dswcal) ─ 랜 케이블 ─ 토스 프론트(일정판) 직결: IPv6 내부 주소로 찾기·보내기가 되는지 (윈도우 · 리눅스)
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-latest, ubuntu-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: 일정판 받기 서버(LanServer) 띄우고 dswcal 쪽으로 찾기·보내기
+        env: { PYTHONIOENCODING: utf-8 }
+        run: |
+          mkdir -p lanbuild landata
+          javac -d lanbuild calendar-app/app/src/main/java/kr/tossfront/calendar/LanServer.java calendar-app/ci/LanRun.java
+          java -cp lanbuild LanRun landata 8686 8687 120000 > lan-server.log 2>&1 &
+          sleep 4; cat lan-server.log
+          python calendar-app/ci/lan_check.py landata
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 40

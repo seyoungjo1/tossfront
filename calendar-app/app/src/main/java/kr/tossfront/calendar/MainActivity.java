@@ -26,6 +26,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
@@ -46,6 +47,28 @@ public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://" + HOST + "/assets/calendar/index.html";
     private WebView web;
+    private LanServer lan;
+
+    /** PC 직접 연결 코드(6자리) — 처음 한 번 만들어 둔다 */
+    private String lanCode() {
+        android.content.SharedPreferences p = getSharedPreferences("tfcal", MODE_PRIVATE);
+        String c = p.getString("lan_code", "");
+        if (c.length() != 6) {
+            c = String.format(java.util.Locale.ROOT, "%06d", new java.security.SecureRandom().nextInt(1_000_000));
+            p.edit().putString("lan_code", c).apply();
+        }
+        return c;
+    }
+
+    private void startLan() {
+        if (lan != null) return;
+        String ver = "?";
+        try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
+        lan = new LanServer(getFilesDir(), lanCode(), ver, Build.MODEL, name -> runOnUiThread(() -> {
+            if (web != null) web.evaluateJavascript("window.TFCal && TFCal.lanPush && TFCal.lanPush('" + name + "')", null);
+        }));
+        try { lan.start(); } catch (Exception e) { Log.w(TAG, "PC 직접 연결 받기를 열지 못했습니다", e); lan = null; }
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -53,6 +76,7 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
         else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+        startLan();
         buildWeb();
         if (state != null) web.restoreState(state); else web.loadUrl(START);
     }
@@ -156,7 +180,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); web.onResume(); web.resumeTimers(); hideBars(); }
     @Override protected void onPause() { web.onPause(); super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
-    @Override protected void onDestroy() { if (web != null) web.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { if (lan != null) lan.stop(); if (web != null) web.destroy(); super.onDestroy(); }
 
     /** 뒤로 가기: 열린 창을 닫거나 오늘로 돌아갈 뿐, 앱을 나가지는 않는다 */
     @Override
@@ -201,6 +225,24 @@ public class MainActivity extends Activity {
                 lp.screenBrightness = v < 0 ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE : Math.max(0.01f, Math.min(1f, v));
                 getWindow().setAttributes(lp);
             });
+        }
+
+        /** PC 직접 연결로 받은 것 (calendar | memo) — 없으면 null */
+        @JavascriptInterface
+        public String lanGet(String name) { return lan == null ? null : lan.read(name); }
+
+        @JavascriptInterface
+        public String lanInfo() {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("on", lan != null);
+                o.put("code", lanCode());
+                o.put("port", LanServer.HTTP_PORT);
+                o.put("lastAt", lan == null ? 0 : lan.lastAt());
+                o.put("lastFrom", lan == null ? "" : lan.lastFrom());
+                o.put("addresses", new JSONArray(LanServer.addresses()));
+            } catch (Exception ignored) { }
+            return o.toString();
         }
 
         @JavascriptInterface

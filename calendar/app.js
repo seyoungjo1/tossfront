@@ -151,7 +151,26 @@
     } catch (e) { /* 캐시가 깨졌으면 무시 */ }
     return false;
   }
+  // ── PC 직접 연결 (랜 케이블) — APK 가 받아 둔 것을 읽는다. 일정판 주소(Firebase)가 비어 있을 때 쓴다 ──
+  var lanMode = false;
+  function lanText(name) { try { return APP && APP.lanGet ? APP.lanGet(name) : null; } catch (e) { return null; } }
+  function lanInfo() { try { return APP && APP.lanInfo ? JSON.parse(APP.lanInfo()) : {}; } catch (e) { return {}; } }
+  function applyLan() {
+    if (S.url) return false;
+    var t = lanText('calendar');
+    if (!t) return false;
+    usingSample = false; lanMode = true; lastErr = '';
+    applyData(t);
+    lastOk = srcUpdated || Date.now();
+    return true;
+  }
+  function said() {
+    if (said.done) return;
+    said.done = 1;
+    console.log('TFCAL_READY events=' + EVENTS.length + ' app=' + !!APP + ' lan=' + lanMode + ' layout=' + (document.body.classList.contains('port') ? 'port' : 'land') + (lastErr ? ' err=' + lastErr : ''));
+  }
   function fetchFull() {
+    if (applyLan()) { render(); said(); return Promise.resolve(); }
     usingSample = !S.url;
     var url = S.url ? bust(dataUrl()) : 'sample/CustomEventList.json';
     return fetch(url, { cache: 'no-store' }).then(function (r) {
@@ -164,10 +183,7 @@
     }).catch(function (e) {
       lastErr = e && e.message ? e.message : String(e);
       if (!EVENTS.length) loadCache();
-    }).then(function () {
-      render();
-      if (!fetchFull.said) { fetchFull.said = 1; console.log('TFCAL_READY events=' + EVENTS.length + ' app=' + !!APP + ' layout=' + (document.body.classList.contains('port') ? 'port' : 'land') + (lastErr ? ' err=' + lastErr : '')); }
-    });
+    }).then(function () { render(); said(); });
   }
   /* Meta 를 보고 필요할 때만 큰 데이터를 받는다. 돌려주는 값: Meta 를 쓸 수 있으면 true */
   function checkMeta() {
@@ -193,7 +209,12 @@
   ];
   function fetchMemo() {
     var mu = memoUrl();
-    if (!mu) { MEMOS = usingSample || !S.url ? SAMPLE_MEMOS : []; renderMemo(); return Promise.resolve(); }
+    if (!mu) {
+      var lt = S.url ? null : lanText('memo'), v = null;
+      try { v = lt ? JSON.parse(lt) : null; } catch (e) { v = null; }
+      MEMOS = v && Array.isArray(v.items) ? v.items : lanMode || S.url ? [] : SAMPLE_MEMOS;
+      renderMemo(); return Promise.resolve();
+    }
     return fetch(bust(mu), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
       var it = v && v.items;
       MEMOS = Array.isArray(it) ? it : it && typeof it === 'object' ? Object.keys(it).map(function (k) { return it[k]; }) : [];
@@ -208,11 +229,11 @@
     clearTimeout(pollT);
     fetchMemo();
     var p;
-    if (!S.url) p = fetchFull();
+    if (!S.url) p = fetchFull();                          // 랜으로 받은 것이 있으면 그것, 없으면 예시
     else if (metaMode === false && Date.now() - metaTried < 3600000) p = fetchFull();   // Meta 가 없던 주소도 1시간마다 다시 확인
     else p = checkMeta().then(function (ok) { if (!ok) return fetchFull(); });
     p.then(function () {
-      pollT = setTimeout(poll, (metaMode ? 1 : Math.max(1, +S.refreshMin || 5)) * 60000);
+      pollT = setTimeout(poll, (metaMode || !S.url ? 1 : Math.max(1, +S.refreshMin || 5)) * 60000);
     });
   }
   function refresh() { metaMode = null; dataHash = ''; poll(); }
@@ -225,7 +246,17 @@
   }
   function status() {
     var el = $('status');
-    if (usingSample) { el.innerHTML = '<span class="warn">예시 일정입니다 · [설정]에서 일정 주소를 넣어 주세요</span>'; return; }
+    if (usingSample) {
+      var code = lanInfo().code;
+      el.innerHTML = '<span class="warn">예시 일정입니다 · ' + (code ? 'PC 연결 코드 <b>' + esc(code) + '</b> (dswcal 화면 → 랜 직접) 또는 ' : '') + '[설정]에서 일정판 주소</span>';
+      return;
+    }
+    if (lanMode) {
+      var lo = srcUpdated && Date.now() - srcUpdated > 26 * 3600000;
+      el.innerHTML = '일정 ' + EVENTS.length + '건 · PC 직접 연결 · ' + (lo ? '<span class="warn">' : '') + '받은 때 ' + esc(agoText(srcUpdated || lastOk)) +
+        (lo ? ' — PC 보내기가 멈췄을 수 있습니다</span>' : '');
+      return;
+    }
     var parts = [];
     if (lastErr) parts.push('<span class="warn">받기 실패 (' + esc(lastErr) + ')' + (lastOk ? ' · ' + agoText(lastOk) + ' 받은 일정 표시 중' : '') + '</span>');
     else if (lastOk) parts.push('일정 ' + EVENTS.length + '건');
@@ -574,7 +605,17 @@
       '<div class="help">켤 때 자동 시작: ' + (i.isHome ? '홈 앱으로 지정됨 ✓' : '홈 앱으로 지정하면 전원을 켜면 바로 이 화면이 뜹니다') +
       (i.isHome ? '' : ' · 다른 앱 위에 표시: ' + (i.overlay ? '허용됨 ✓ (켤 때 자동으로 띄웁니다)' : '허용 안 됨')) +
       '<br>화면은 앱이 켜 있는 동안 꺼지지 않습니다.</div>' +
-      '<div class="btns"><button id="aHome">홈 앱으로 지정</button><button id="aOverlay">다른 앱 위 표시</button><button id="aSys">안드로이드 설정</button></div>';
+      '<div class="btns"><button id="aHome">홈 앱으로 지정</button><button id="aOverlay">다른 앱 위 표시</button><button id="aSys">안드로이드 설정</button></div>' +
+      lanSection();
+  }
+  function lanSection() {
+    var l = lanInfo();
+    if (!l.code) return '';
+    var addrs = (l.addresses || []).map(function (a) { return esc(a); }).join('<br>') || '(랜 주소 없음 — 케이블을 확인하세요)';
+    return '<label>PC 직접 연결 (랜 케이블)</label><div class="help">연결 코드 <b style="font-size:20px;color:var(--t1)">' + esc(l.code) + '</b>' +
+      ' — PC 의 dswcal(cert.bat 화면 → 토스 프론트 일정판 → 랜 직접)에 넣습니다. 받는 중: ' + (l.on ? '예 (포트 ' + esc(l.port) + ')' : '아니오') +
+      (l.lastAt ? ' · 마지막으로 받은 때 ' + esc(agoText(l.lastAt)) + ' (' + esc(l.lastFrom) + ')' : '') +
+      '<br>랜으로 받으려면 위의 일정판 주소를 비워 두세요.<br>이 기기 주소:<br>' + addrs + '</div>';
   }
   function bindAppSection() {
     if (!APP) return;
@@ -655,6 +696,12 @@
   }
   window.TFCal = {
     reload: refresh, events: function () { return EVENTS; }, openEvent: openEvent, openDay: openDay, openSettings: openSettings,
+    lanPush: function (name) {
+      if (S.url) return;                                   // 일정판 주소(Firebase)를 쓰는 중이면 랜으로 받은 것은 쓰지 않는다
+      if (name === 'calendar' && applyLan()) render();
+      if (name === 'memo') fetchMemo();
+      status();
+    },
     back: function () { if (!$('sheet').hidden) { closeSheet(); return true; } if (!rolling) { goToday(); return true; } return false; },
   };
 })();
