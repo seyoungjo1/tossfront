@@ -20,7 +20,53 @@ import tempfile
 from pathlib import Path
 
 
+def boot_only(tools, boot_path):
+    """boot 영역(40 MiB) 파일 하나만 검사한다. 종료 코드: 0 = 가이드와 같음, 2 = 커널·구조는 같고 다른 부분 있음, 3 = 커널이 다름."""
+    sys.path.insert(0, str(tools / 'android'))
+    sys.path.insert(0, str(tools / 'debian'))
+    import build_android15 as b
+    import build_android15_ab326 as a
+    boot = boot_path.read_bytes()
+    full = hashlib.sha256(boot).hexdigest()
+    print('== boot 영역 검사 (RAM reader 진입 때 읽은 사본, 읽기만 함)')
+    print(f'  boot 영역 전체 : {"일치" if full == a.STOCK["boot"] else "다름"}  ({full[:16]}…)')
+    if boot[:8] != b'ANDROID!':
+        print('  boot 이미지 머리말이 없습니다.'); return 3
+    kernel_size, _, ramdisk_size, _, second_size, _, _, page, version = struct.unpack_from('<9I', boot, 8)
+    recovery_size, _, _, dtb_size = struct.unpack_from('<IQII', boot, 1632)
+    pos, comp = page, {}
+    for name, size in [('kernel', kernel_size), ('ramdisk', ramdisk_size), ('second', second_size),
+                       ('recovery_dtbo', recovery_size), ('dtb', dtb_size)]:
+        comp[name] = boot[pos:pos + size]
+        pos += (size + page - 1) // page * page
+    tail = boot[pos:]
+    ksha = hashlib.sha256(comp['kernel']).hexdigest()
+    kernel_ok = ksha == '41a44d2b5458b9f25fa1e06882fa5c91d8b6dc37b91e3df9695073a983990824'
+    print(f'  커널           : {"일치" if kernel_ok else "다름"}  ({ksha[:16]}…)')
+    try:
+        b.patched_kernel(comp['kernel'], 'PLF00WH'); patch_ok = True
+    except Exception:  # noqa: BLE001
+        patch_ok = False
+    print(f'  커널 패치 자리 : {"일치" if patch_ok else "다름"}')
+    try:
+        entries = b.cpio_read(gzip.decompress(comp['ramdisk']))
+        b.fix_fstab(entries['fstab.rk30board'][1]); fstab_ok = 'init' in entries
+    except Exception:  # noqa: BLE001
+        fstab_ok = False
+    print(f'  ramdisk fstab  : {"일치" if fstab_ok else "다름"}')
+    print(f'  이미지 크기 {pos:,} 바이트 / 뒤 남는 공간 {len(tail):,} 바이트 중 0 이 아닌 바이트 {sum(1 for x in tail if x):,} 개')
+    for k, v in comp.items():
+        print(f'    {k:14s} {len(v):>10,} 바이트  {hashlib.sha256(v).hexdigest()}')
+    if full == a.STOCK['boot']:
+        print('결론: boot 영역이 가이드와 완전히 같습니다.'); return 0
+    if kernel_ok and patch_ok and fstab_ok:
+        print('결론: 커널은 가이드가 검증한 것과 같고, 고쳐야 할 자리도 같습니다. 다른 곳은 boot 영역의 나머지 부분입니다.'); return 2
+    print('결론: 커널 또는 고칠 자리가 가이드와 다릅니다. 가이드의 이미지를 그대로 쓰면 안 됩니다.'); return 3
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == '--boot':
+        return boot_only(Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve())
     tools, backup = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
     out_json = Path(sys.argv[3]) if len(sys.argv) > 3 else None
     sys.path.insert(0, str(tools / 'android'))
