@@ -6,3 +6,6 @@ cache/
 work/
 *.img
 *.log
+
+# 보내기용 압축 파일
+*.zip
