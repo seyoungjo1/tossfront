@@ -60,7 +60,7 @@ order() {   # 기록에 주어진 순서대로 나타나는지
 # 1. 처음부터 끝까지 (기기가 조금 뒤에 순정 Loader 로 잡힘)
 new_world full
 (sleep 2; plug 'USB download gadget') &
-go "$tmp/linux.sh" install 'ABC123\nyes\n'
+go "$tmp/linux.sh" install 'ABC123\ny\n'
 wait
 check "설치 전체 흐름이 끝까지 감 (종료 코드 0)" test "$CODE" = 0
 check "순서: reader 만들기 → 진입 → 백업 읽기 → 이미지 → check → apply → 재부팅" \
@@ -72,11 +72,11 @@ check "Google 백업 앱 없이, 가이드 원본 생성기로 이미지를 만�
 
 # 2. 이미 설치된 뒤 복원
 SAVED="$W"
-go "$tmp/linux.sh" restore 'yes\n'
+go "$tmp/linux.sh" restore 'y\n'
 check "복원: 기기가 없으면 기다리다 멈춤" test "$CODE" != 0
 plug 'USB download gadget'
 : > "$W/log"
-go "$tmp/linux.sh" restore 'yes\n'
+go "$tmp/linux.sh" restore 'y\n'
 check "복원 흐름이 끝까지 감" test "$CODE" = 0
 check "복원: 새 prefix 두 번 읽기 → --recovery-only 진입 → restore → 재부팅" \
     order 'rk rl 0 65536 .*restore-prefix-.*-a.img' 'rk rl 0 65536 .*restore-prefix-.*-b.img' 'enter .*--recovery-only' 'flash restore --erase-userdata' rebooted
@@ -85,7 +85,7 @@ check "복원은 예전 순정 prefix 가 아니라 새로 읽은 prefix 를 씀
 # 3. U-Boot 가 ab326 이 아니면 진입 전에 멈춤 (원본 스크립트 그대로)
 new_world wrong_uboot
 plug 'USB download gadget'
-go "$root/ab326/linux.sh" install 'ABC123\nyes\n'
+go "$root/ab326/linux.sh" install 'ABC123\ny\n'
 check "U-Boot 불일치: 멈춤" test "$CODE" != 0
 check "U-Boot 불일치: 안내 문구" has 'ab326 원본과 다릅니다'
 check "U-Boot 불일치: reader 만들기·진입·쓰기 없음" bash -c "! grep -q -e build_reader -e enter -e 'rk wl' -e flash '$W/log'"
@@ -100,7 +100,7 @@ check "yes 대신 다른 답: check 는 했지만 apply 없음" bash -c "grep -q
 # 5. apply 실패: 재부팅하지 않고 복원 안내
 new_world apply_fail
 plug 'USB download gadget'
-go "$tmp/linux.sh" install 'ABC123\nyes\n' FAKE_FAIL=flash-apply
+go "$tmp/linux.sh" install 'ABC123\ny\n' FAKE_FAIL=flash-apply
 check "apply 실패: 멈춤" test "$CODE" != 0
 check "apply 실패: 재부팅하지 않음" bash -c "! grep -q rebooted '$W/log'"
 check "apply 실패: 복원 안내" has '복원'
@@ -108,10 +108,10 @@ check "apply 실패: 복원 안내" has '복원'
 # 6. 이미지 만들기 실패 → 다시 실행하면 실패한 폴더를 치우고 이어서 진행 (기기는 RAM reader 상태 유지)
 new_world build_fail
 plug 'USB download gadget'
-go "$tmp/linux.sh" install 'ABC123\nyes\n' FAKE_FAIL=build
+go "$tmp/linux.sh" install 'ABC123\ny\n' FAKE_FAIL=build
 check "이미지 실패: 멈추고 기기에 쓰지 않음" bash -c "[ $CODE != 0 ] && ! grep -q 'flash' '$W/log'"
 : > "$W/log"
-go "$tmp/linux.sh" install 'yes\n'
+go "$tmp/linux.sh" install 'y\n'
 check "다시 실행: 이어서 끝까지 감" test "$CODE" = 0
 check "다시 실행: 진입·백업을 다시 하지 않음 (이미 RAM reader, 백업 해시 통과)" bash -c "! grep -q -e 'enter' -e 'rk rl 0 64 ' '$W/log'"
 check "다시 실행: 실패한 출력 폴더를 옆으로 치움" bash -c "ls -d '$W'/home/plf-tools/android/out/android15-ab326.failed-* > /dev/null 2>&1"
@@ -120,7 +120,7 @@ check "다시 실행: 실패한 출력 폴더를 옆으로 치움" bash -c "ls -
 new_world maskrom
 plug ''
 (sleep 3; plug 'USB download gadget') &
-go "$tmp/linux.sh" install 'ABC123\nyes\n'
+go "$tmp/linux.sh" install 'ABC123\ny\n'
 wait
 check "MaskROM 경고 후 순정 Loader 로 진행" bash -c "[ $CODE = 0 ]"
 check "MaskROM 경고 문구" has 'MaskROM 경로(패드 쇼트)를 쓰면 안 됩니다'
@@ -128,7 +128,7 @@ check "MaskROM 경고 문구" has 'MaskROM 경로(패드 쇼트)를 쓰면 안 �
 # 8. 백업의 GPT 검사 실패 → 이미지 만들기 전에 멈춤
 new_world bad_gpt
 plug 'USB download gadget'
-go "$tmp/linux.sh" install 'ABC123\nyes\n' FAKE_BAD_GPT=1
+go "$tmp/linux.sh" install 'ABC123\ny\n' FAKE_BAD_GPT=1
 check "GPT 검사 실패: 멈추고 이미지·쓰기 없음" bash -c "[ $CODE != 0 ] && ! grep -q -e build_android -e flash '$W/log'"
 
 # 9. 시리얼 확인에서 n
@@ -139,20 +139,20 @@ check "시리얼이 라벨과 다르다고 답함: 멈추고 아무것도 안 �
 
 # 10. 다른 기기(시리얼이 다름)로 이어서 하려 하면 멈춤
 W="$SAVED"; rm -rf "$W/sysfs/1-1"; plug 'USB download gadget'; echo OTHER999 > "$W/sysfs/1-1/serial"; : > "$W/log"
-go "$tmp/linux.sh" restore 'yes\n'
+go "$tmp/linux.sh" restore 'y\n'
 check "다른 시리얼의 기기: 멈춤" bash -c "[ $CODE != 0 ] && ! grep -q -e enter -e flash '$W/log'"
 
 # 11. 라벨 일련번호를 소문자·띄어쓰기로 입력해도 같은 값이면 통과
 new_world serial_case
 plug 'USB download gadget'
-go "$tmp/linux.sh" install 'abc 123\nyes\n'
+go "$tmp/linux.sh" install 'abc 123\ny\n'
 check "라벨 일련번호: 대소문자·띄어쓰기 무시하고 통과" test "$CODE" = 0
 
 # 12. RAM reader 상태인데 마지막 진입 검사 기록이 없으면 건너뛰지 않고 멈춤
 new_world reader_unverified
 plug 'PLF00 RAM backup   '
 echo ABC123 > "$W/home/serial"
-go "$tmp/linux.sh" install 'yes\n'
+go "$tmp/linux.sh" install 'y\n'
 check "검증 기록 없는 RAM reader: 멈추고 백업·쓰기 없음" bash -c "[ $CODE != 0 ] && ! grep -q -e 'rk rl' -e flash '$W/log'"
 check "검증 기록 없는 RAM reader: 안내 문구" has 'reader_verified'
 
@@ -160,41 +160,41 @@ check "검증 기록 없는 RAM reader: 안내 문구" has 'reader_verified'
 new_world apply_marker
 plug 'USB download gadget'
 echo x > "$W/home/apply-started"
-go "$tmp/linux.sh" install 'ABC123\nyes\n'
+go "$tmp/linux.sh" install 'ABC123\ny\n'
 check "끝나지 않은 apply 표시: 멈추고 복원 안내" bash -c "[ $CODE != 0 ] && grep -q 'Restore-ab326-Windows.bat' <<< \"\$0\" && ! grep -q -e 'rk ' -e flash '$W/log'" "$OUT"
 
 # 14. 설치 완료 표시가 있으면 다시 설치하지 않음
 new_world done_marker
 plug 'USB download gadget'
 echo x > "$W/home/installed"
-go "$tmp/linux.sh" install 'ABC123\nyes\n'
+go "$tmp/linux.sh" install 'ABC123\ny\n'
 check "설치 완료 표시: 아무것도 하지 않고 끝냄" bash -c "[ $CODE = 0 ] && ! grep -q -e 'rk ' -e flash '$W/log'"
 
 # 15. 백업 검사 결과가 '채움값만 다름'(2) 또는 '불일치'(3)면 이미지 만들기 전에 멈춤
 for code in 2 3; do
     new_world inspect_$code
     plug 'USB download gadget'
-    go "$tmp/linux.sh" install 'ABC123\nyes\n' FAKE_INSPECT=$code
+    go "$tmp/linux.sh" install 'ABC123\ny\n' FAKE_INSPECT=$code
     check "백업 검사 결과 $code: 이미지 만들기·쓰기 전에 멈춤" bash -c "[ $CODE != 0 ] && ! grep -q -e build_android -e flash '$W/log'"
 done
 
 # 16. 설치가 끝나면 완료 표시를 남기고 apply 표시는 지움
 new_world marks
 plug 'USB download gadget'
-go "$tmp/linux.sh" install 'ABC123\nyes\n'
+go "$tmp/linux.sh" install 'ABC123\ny\n'
 check "완료 뒤: installed 표시 있음, apply-started 없음" bash -c "[ -f '$W/home/installed' ] && [ ! -f '$W/home/apply-started' ]"
 
 # 17. apply 실패 뒤에는 apply-started 표시가 남아 다음 실행이 복원으로 안내함
 new_world apply_fail_mark
 plug 'USB download gadget'
-go "$tmp/linux.sh" install 'ABC123\nyes\n' FAKE_FAIL=flash-apply
+go "$tmp/linux.sh" install 'ABC123\ny\n' FAKE_FAIL=flash-apply
 check "apply 실패 뒤: apply-started 표시가 남음" test -f "$W/home/apply-started"
 check "apply 실패 안내에 복원 실행 파일 이름이 나옴" has 'Restore-ab326-Windows.bat'
 
 # 18. 커널·나머지 펌웨어는 같고 boot 일부만 다름(4): "계속" 을 입력하면 boot 고정값만 바꾼 생성기 사본으로 진행
 new_world own_boot
 plug 'USB download gadget'
-go "$tmp/linux.sh" install 'ABC123\n계속\nyes\n' FAKE_INSPECT=4
+go "$tmp/linux.sh" install 'ABC123\ny\ny\n' FAKE_INSPECT=4
 check "boot 일부만 다름: '계속' 입력 뒤 끝까지 진행" test "$CODE" = 0
 check "boot 일부만 다름: 사본 생성기(ownboot)로 이미지를 만들고 boot 고정값이 이 기기 값으로 바뀜" logged 'build_android noapk build_android15_ab326_ownboot.py abababab'
 check "boot 일부만 다름: 사본은 boot 한 줄만 원본과 다름" bash -c "[ \$(diff '$W/home/plf-tools/android/build_android15_ab326.py' '$W/home/plf-tools/android/build_android15_ab326_ownboot.py' | grep -c '^[<>]') -eq 2 ]"
@@ -203,7 +203,7 @@ check "boot 일부만 다름: 동의 기록을 남김" test -f "$W/home/own-boot
 # 19. 같은 경우에 "계속" 대신 다른 답이면 이미지 만들기 전에 멈춤
 new_world own_boot_no
 plug 'USB download gadget'
-go "$tmp/linux.sh" install 'ABC123\n아니\nyes\n' FAKE_INSPECT=4
+go "$tmp/linux.sh" install 'ABC123\nn\n' FAKE_INSPECT=4
 check "boot 일부만 다름: 동의하지 않으면 이미지·쓰기 없이 멈춤" bash -c "[ $CODE != 0 ] && ! grep -q -e build_android -e flash '$W/log'"
 
 echo

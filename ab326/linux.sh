@@ -495,8 +495,7 @@ accept_own_boot() {
         warn '이 조합(이 기기의 ramdisk + Android 15)은 아직 아무도 실기에서 시험하지 않았습니다. 부팅되지 않을 수 있습니다.'
         say '   - 부팅되지 않아도 U-Boot·Trust·vbmeta 는 건드리지 않으므로, 초기화 버튼 + 전원으로 다시 들어가'
         say '     Restore-ab326-Windows.bat 으로 원본 백업을 되돌리는 길이 남습니다. (복원도 가이드에서 실기 미검증)'
-        ask '  위 내용을 이해했고 진행하려면 "계속" 이라고 입력하세요'
-        [ "$REPLY" = '계속' ] || die '진행하지 않기로 하셨습니다. 기기에는 아무것도 쓰지 않았습니다.'
+        ask_yes_no '  위 내용을 이해했고 진행할까요?' n || die '진행하지 않기로 하셨습니다. 기기에는 아무것도 쓰지 않았습니다.'
         printf '%s\n' "$sha" > "$OWN_BOOT_MARK"
     fi
     # 생성기 사본: boot 고정값 한 줄만 바꾸고, 다른 줄이 하나도 바뀌지 않았는지 확인한다
@@ -542,8 +541,7 @@ step_flash() {
     say '   - super, userdata, metadata, cache, boot, 양쪽 GPT 를 씁니다. (U-Boot·Trust·vbmeta·misc 는 그대로)'
     say '   - 토스 결제 앱과 기기의 모든 데이터가 지워집니다. 16 MiB 마다 다시 읽어 비교하며, 수십 분 걸릴 수 있습니다.'
     say '   - 진행 중에는 전원·USB 를 건드리지 말고, 이 창을 닫거나 Ctrl+C 를 누르지 마세요. PC 절전도 막아 두세요.'
-    ask '  계속하려면 yes 를 입력하세요'
-    [ "$REPLY" = yes ] || die '설치 전에 멈췄습니다. 기기에는 아무것도 쓰지 않았습니다.'
+    ask_yes_no '  기기에 쓰기 시작할까요?' n || die '설치 전에 멈췄습니다. 기기에는 아무것도 쓰지 않았습니다.'
     printf '%s\n' "$(date '+%F %T')" > "$APPLY_MARK"
     trap '' INT TERM        # 기록 도중 Ctrl+C 로 조각이 반쯤 써지지 않게 막는다 (자식 프로세스에도 적용)
     (cd "$AND" && run "$PY" flash_android15_ab326.py apply --erase-userdata --rk "$RK" --plan "$PLAN")
@@ -577,8 +575,7 @@ do_restore() {
     say ''
     color "$c_bold" '  원본 백업을 다시 씁니다 (userdata, super, metadata, cache, boot, 양쪽 GPT).'
     say '   - 진행 중에는 전원·USB 를 건드리지 말고, 이 창을 닫거나 Ctrl+C 를 누르지 마세요.'
-    ask '  계속하려면 yes 를 입력하세요'
-    [ "$REPLY" = yes ] || die '복원 전에 멈췄습니다.'
+    ask_yes_no '  원본 백업을 다시 쓰기 시작할까요?' n || die '복원 전에 멈췄습니다.'
     trap '' INT TERM
     (cd "$AND" && run "$PY" flash_android15_ab326.py restore --erase-userdata --rk "$RK" --plan "$PLAN")
     local code=$?
