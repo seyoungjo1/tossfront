@@ -71,7 +71,7 @@ die() {
     color "$c_dim" "기록 파일: $LOG (WSL 안 경로)"
     exit 1
 }
-ask() { printf '%s: ' "$1"; IFS= read -r REPLY || REPLY=''; REPLY="$(printf '%s' "$REPLY" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"; log "입력 [$1] -> $REPLY"; }
+ask() { printf '%s: ' "$1"; IFS= read -r REPLY || { printf '\n'; die '입력이 끝났습니다.'; }; REPLY="$(printf '%s' "$REPLY" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"; log "입력 [$1] -> $REPLY"; }
 ask_yes_no() {
     local def="${2:-n}" hint a
     if [ "$def" = y ]; then hint='[Y/n]'; else hint='[y/N]'; fi
@@ -151,9 +151,18 @@ show_entry_guide() {
 
 # ----------------------------------------------------------------------------- 1~4단계: 준비 (기기 없이)
 
+deps_present() {
+    local c
+    for c in python3 git curl jq unzip clang ld.lld llvm-objcopy e2fsck debugfs cmp dd sha256sum make; do
+        command -v "$c" > /dev/null 2>&1 || return 1
+    done
+    python3 -c 'import usb.core' 2> /dev/null
+}
+
 step_deps() {
     title '1단계: 필요한 프로그램 설치 (apt)'
     [ -n "$SKIP_DEPS" ] && { ok '  (시험: 건너뜀)'; return; }
+    if deps_present; then ok '  이미 모두 설치돼 있습니다.'; return; fi
     export DEBIAN_FRONTEND=noninteractive
     run apt-get update -qq || die 'apt-get update 실패. 인터넷 연결을 확인하세요.'
     # shellcheck disable=SC2086
@@ -167,11 +176,13 @@ step_guide() {
     title '2단계: 가이드 원문과 설치 코드 받기 (고정 버전)'
     [ -n "$SKIP_GUIDE" ] && { ok '  (시험: 건너뜀)'; return; }
     if [ -f "$PLF/.extracted-$GUIDE_COMMIT" ]; then ok "  이미 준비됨 ($PLF)"; return; fi
-    rm -rf "$BASE/guide" "$PLF"
+    # $PLF 안에는 원본 백업(debian/stock)·설치 계획(android/out)·RAM reader 가 있다. 지우지 않고,
+    # 새 폴더에 꺼낸 뒤 코드 파일만 덮어쓴다.
+    rm -rf "$BASE/guide" "$BASE/plf-tools.new"
     run git clone -q "$GUIDE_REPO" "$BASE/guide" || die '가이드를 받지 못했습니다.'
     run git -C "$BASE/guide" checkout -q "$GUIDE_COMMIT" || die '가이드의 고정 버전을 찾지 못했습니다.'
     [ "$(sha256 "$BASE/guide/$GUIDE_FILE")" = "$GUIDE_SHA" ] || die '가이드 원문의 SHA-256 이 다릅니다.'
-    (cd "$BASE" && "$PY" - "$BASE/guide/$GUIDE_FILE" << 'PY'
+    (cd "$BASE" && mkdir -p extract-tmp && cd extract-tmp && rm -rf plf-tools && "$PY" - "$BASE/guide/$GUIDE_FILE" << 'PY'
 import hashlib, re, sys
 from pathlib import Path, PurePosixPath
 text = Path(sys.argv[1]).read_text(encoding='utf-8')
@@ -197,6 +208,9 @@ for name, data in files.items():
 print('Saved', len(files), 'source/config files under', root)
 PY
     ) || die '가이드에서 설치 코드를 꺼내지 못했습니다 (해시 불일치 가능).'
+    mkdir -p "$PLF"
+    cp -r "$BASE/extract-tmp/plf-tools/." "$PLF/" || die '설치 코드를 복사하지 못했습니다.'
+    rm -rf "$BASE/extract-tmp"
     touch "$PLF/.extracted-$GUIDE_COMMIT"
     ok "  38개 파일 추출·해시 확인 완료"
 }
@@ -256,16 +270,33 @@ rk_read() {   # 가이드 3절의 rk_read 와 같다: 새 파일에만 읽는다
     run "$RK" rl "$1" "$2" "$3" > /dev/null
 }
 
-confirm_serial() {   # 기기 시리얼을 라벨과 대조하고 저장한다
-    local saved="$BASE/serial"
+confirm_serial() {   # 기기 시리얼을 라벨과 대조하고 저장한다 (가이드 3절: 라벨의 일련번호를 직접 입력)
+    local saved="$BASE/serial" typed
     if [ -f "$saved" ]; then
         [ "$(cat "$saved")" = "$DEVICE_SERIAL" ] || die "연결된 기기 시리얼($DEVICE_SERIAL)이 처음 백업한 기기($(cat "$saved"))와 다릅니다. 한 대씩만 작업하세요."
         return
     fi
     say ''
-    say "  연결된 기기 시리얼: ${c_bold}${DEVICE_SERIAL}${c_reset}"
-    ask_yes_no '  기기 아래 라벨의 일련번호와 같습니까?' y || die '시리얼이 라벨과 다르다고 하셨습니다. 다른 기기가 연결된 것은 아닌지 확인하세요.'
+    while true; do
+        ask '  기기 아래 라벨에 적힌 일련번호(S/N)를 그대로 입력하세요'
+        typed="$(printf '%s' "$REPLY" | tr -d ' ' | tr '[:lower:]' '[:upper:]')"
+        [ "$typed" = "$(printf '%s' "$DEVICE_SERIAL" | tr '[:lower:]' '[:upper:]')" ] && break
+        warn "입력한 값($REPLY)이 USB 로 읽은 시리얼과 다릅니다. 라벨을 다시 확인하세요."
+        ask_yes_no '  다시 입력할까요?' y || die '라벨과 USB 시리얼이 달라 멈춥니다. 다른 기기가 연결된 것은 아닌지 확인하세요.'
+    done
+    ok '  라벨 일련번호 확인'
     printf '%s\n' "$DEVICE_SERIAL" > "$saved"
+}
+
+# 가장 최근 RAM reader 진입 기록에 원하는 사건이 있는지. $1 = reader_verified | reader_ready_for_restore
+latest_entry_has() {
+    local latest
+    latest="$(ls -d "$DEB"/out/reader-entry-* 2> /dev/null | sort | tail -n 1)"
+    [ -n "$latest" ] && grep -q "\"$1\"" "$latest/events.json" 2> /dev/null
+}
+
+prefix_ok() {   # 앞 32 MiB 두 파일이 온전하고 같은지
+    [ -f "$1" ] && [ -f "$2" ] && [ "$(stat -c %s "$1")" -eq 33554432 ] && [ "$(stat -c %s "$2")" -eq 33554432 ] && cmp -s "$1" "$2"
 }
 
 # $1 = install|restore.  성공하면 기기는 RAM reader("PLF00 RAM backup") 상태다.
@@ -274,7 +305,12 @@ enter_reader() {
     state="$(usb_state)"
     if [ "${state%% *}" = reader ]; then
         DEVICE_SERIAL="${state#* }"; confirm_serial
-        ok '  이미 RAM reader 상태입니다. 진입 단계를 건너뜁니다.'; return
+        # 진입 스크립트는 RAM reader 로 바뀐 뒤에도 misc 복원·U-Boot·boot 검사를 한다. 그 검사가 끝까지 통과한
+        # 기록이 있을 때만 건너뛴다 (가이드 5-B: reader_verified 필수).
+        if latest_entry_has reader_verified || { [ "$purpose" = restore ] && latest_entry_has reader_ready_for_restore; }; then
+            ok '  이미 RAM reader 상태이고, 마지막 진입 검사가 통과했습니다. 진입 단계를 건너뜁니다.'; return
+        fi
+        die 'RAM reader 상태이지만 마지막 진입 검사(reader_verified)가 끝까지 통과한 기록이 없습니다. 전원선과 USB 를 모두 뽑고 5초 뒤 다시 실행해 처음부터 들어가세요.'
     fi
     show_entry_guide
     wait_mode stock || die '순정 Loader 를 찾지 못했습니다. 전원과 USB 를 모두 뽑고 처음부터 다시 하세요.'
@@ -287,12 +323,14 @@ enter_reader() {
         # 가이드 11-2: 설치 뒤 상태 검사에 예전 순정 prefix 를 쓰지 않는다. 새 파일 두 개로 읽는다.
         prefix_a="$AND/out/restore-prefix-$stamp-a.img"; prefix_b="$AND/out/restore-prefix-$stamp-b.img"
     fi
-    if [ "$purpose" = restore ] || [ ! -f "$prefix_a" ]; then
+    # 설치용 prefix 는 두 파일이 온전하고 같을 때만 다시 쓴다. 아니면 지우고 새로 두 번 읽는다.
+    if [ "$purpose" = restore ] || ! prefix_ok "$prefix_a" "$prefix_b"; then
         say '  앞 32 MiB 를 두 번 읽어 대조합니다 (읽기만 함)...'
         rm -f "$prefix_a" "$prefix_b"
-        rk_read 0 65536 "$prefix_a" && rk_read 0 65536 "$prefix_b" || die '앞부분을 읽지 못했습니다.'
-        [ "$(stat -c %s "$prefix_a")" -eq 33554432 ] && [ "$(stat -c %s "$prefix_b")" -eq 33554432 ] || die '읽은 크기가 32 MiB 가 아닙니다.'
-        cmp -s "$prefix_a" "$prefix_b" || { rm -f "$prefix_a" "$prefix_b"; die '두 번 읽은 내용이 다릅니다. 케이블·포트를 바꿔 다시 하세요.'; }
+        if ! rk_read 0 65536 "$prefix_a" || ! rk_read 0 65536 "$prefix_b"; then
+            rm -f "$prefix_a" "$prefix_b"; die '앞부분을 읽지 못했습니다. 전원과 USB 를 모두 뽑고 다시 하세요.'
+        fi
+        prefix_ok "$prefix_a" "$prefix_b" || { rm -f "$prefix_a" "$prefix_b"; die '두 번 읽은 앞부분이 32 MiB 가 아니거나 서로 다릅니다. 케이블·포트를 바꿔 다시 하세요.'; }
     fi
     # 추가 안전 검사: U-Boot 가 ab326 원본인지 (8 MiB 위치, 4 MiB)
     local uboot_sha
@@ -304,58 +342,83 @@ enter_reader() {
     ok '  U-Boot 가 ab326 원본과 일치합니다.'
 
     if [ ! -f "$DEB/out/reader/RAM_ONLY_reader.uimg" ]; then
+        [ "$purpose" = install ] || die 'RAM reader 이미지가 없습니다.'
         say '  RAM reader 이미지 만들기 (PC 에서만, 기기에 쓰지 않음)...'
         rm -rf "$DEB/out/reader"
-        (cd "$DEB" && run "$PY" build_ab326_ram_reader.py --prefix "$DEB/stock/prefix-a.img" --output out/reader) ||
+        (cd "$DEB" && run "$PY" build_ab326_ram_reader.py --prefix "$prefix_a" --output out/reader) ||
             die 'RAM reader 를 만들지 못했습니다 (기기가 ab326 원본이 아니면 여기서 멈춥니다). 기기에는 아무것도 쓰지 않았습니다.'
     fi
 
     entry="$DEB/out/reader-entry-$stamp"
-    say '  RAM reader 로 들어갑니다. (misc 512바이트를 한 번 바꿨다가 원래대로 되돌립니다. 가이드 5-B)'
+    say '  RAM reader 로 들어갑니다. (misc 512바이트에 1회용 Fastboot 요청을 썼다가 원래대로 돌아오는지 확인합니다. 가이드 5-B)'
     local extra=()
     [ "$purpose" = restore ] && extra=(--recovery-only)
     (cd "$DEB" && run "$PY" enter_ab326_ram_reader.py --rk "$RK" --serial "$DEVICE_SERIAL" \
         --prefix "$prefix_a" --reader "$DEB/out/reader/RAM_ONLY_reader.uimg" \
         --output "$entry" "${extra[@]}" --execute) || {
         say ''
-        warn "RAM reader 진입이 끝까지 되지 않았습니다. 기록: $entry/events.json"
-        warn '스크립트가 misc 를 원래대로 되돌렸는지 위 출력의 마지막 줄을 확인하세요. 전원을 뽑기 전에 이 화면을 사진으로 남겨 두세요.'
+        if grep -q 'misc-fastboot.bin' "$entry/events.json" 2> /dev/null; then
+            warn 'misc 에 1회용 Fastboot 요청을 쓴 뒤에 멈췄습니다. 이 기기의 U-Boot 는 부팅할 때 이 요청을 지우는 것으로 보이지만(첫 실행 기록), 확실하지 않습니다.'
+            warn '전원을 껐다 켜면 토스 화면 대신 Fastboot 화면(검은 화면)이 한 번 뜰 수 있습니다. 그때는 다시 한 번 껐다 켜면 됩니다.'
+            warn "다음 실행이 'Existing boot request' 로 멈추면 그 상태를 알려 주세요. 기록: $entry/events.json"
+        else
+            warn "misc 를 쓰기 전에 멈췄습니다. 기기에는 아무것도 쓰지 않았습니다. 기록: $entry/events.json"
+        fi
         die 'RAM reader 진입 실패'
     }
     wait_mode reader || die 'RAM reader 상태가 확인되지 않습니다.'
     if [ "$purpose" = install ]; then
         grep -q '"reader_verified"' "$entry/events.json" 2> /dev/null || die 'RAM reader 검증 기록(reader_verified)이 없습니다.'
+    else
+        grep -q '"reader_ready_for_restore"' "$entry/events.json" 2> /dev/null || die 'RAM reader 복원 준비 기록(reader_ready_for_restore)이 없습니다.'
     fi
     ok '  RAM reader 상태 ("PLF00 RAM backup") 확인'
 }
 
 # ----------------------------------------------------------------------------- 6단계: 전체 백업 (6절)
 
+host_free_gb() {   # WSL 이면 실제 Windows 드라이브(/mnt/c 등) 여유 공간, 아니면 작업 폴더의 여유 공간 (GB)
+    local target="$1"
+    if [ -d "$(dirname "$WIN_COPY")" ]; then target="$(dirname "$WIN_COPY")"; elif [ -d /mnt/c ]; then target=/mnt/c; fi
+    df -Pk "$target" 2> /dev/null | awk 'NR==2{print int($4/1024/1024)}'
+}
+
+need_space() {   # $1 = 필요한 GB, $2 = 무엇을 위해
+    local free
+    free="$(host_free_gb "$BASE")"
+    [ -z "$free" ] && return 0
+    [ "$free" -ge "$1" ] || die "디스크 여유 공간이 부족합니다 ($2 에 약 $1 GB 필요, 남은 공간 $free GB). 공간을 비운 뒤 다시 실행하세요."
+}
+
 step_backup() {
-    title '6단계: 16 GB 전체 백업 (조각마다 두 번 읽어 대조, 30분~1시간 이상)'
-    local stock="$DEB/stock" start count total
+    title '6단계: 16 GB 전체 백업 (조각마다 두 번 읽어 대조, 약 1시간)'
+    local stock="$DEB/stock" start count total n=0 chunks
     if [ -f "$stock/emmc.sha256" ] && (cd "$stock" && sha256sum -c --status emmc.sha256 2> /dev/null); then
         ok '  이미 완료된 전체 백업이 있습니다 (SHA-256 재확인 통과).'; return
     fi
-    [ "$(df -Pk "$stock" | awk 'NR==2{print $4}')" -gt $((20 * 1024 * 1024)) ] || die '디스크 여유 공간이 20 GB 보다 적습니다.'
+    need_space 30 '백업과 설치 이미지'
     rm -f "$stock/emmc.img" "$stock/emmc.sha256" "$stock/chunk-a.bin" "$stock/chunk-b.bin" "$stock/gpt-primary.bin"
     rk_read 0 64 "$stock/gpt-primary.bin" || die 'GPT 를 읽지 못했습니다.'
     (cd "$DEB" && "$PY" plf_image.py gpt stock/gpt-primary.bin > stock/layout.json) || die 'GPT 를 해석하지 못했습니다.'
     total="$(jq -er .total_sectors "$stock/layout.json")" || die 'GPT 정보가 없습니다.'
     [ "$total" -eq "$TOTAL_SECTORS" ] || die "eMMC 크기가 가이드와 다릅니다 ($total 섹터)."
+    chunks=$(((total + CHUNK - 1) / CHUNK))
+    say "  ${chunks}개 조각을 하나씩 두 번 읽어 비교합니다. PC 가 절전 모드에 들어가지 않게 해 주세요."
     : > "$stock/emmc.img"
     for ((start = 0; start < total; start += CHUNK)); do
+        n=$((n + 1))
         count=$((total - start)); [ "$count" -le "$CHUNK" ] || count=$CHUNK
-        printf '  %3d%%  (%d / %d 섹터)\r' $((start * 100 / total)) "$start" "$total"
-        rk_read "$start" "$count" "$stock/chunk-a.bin" && rk_read "$start" "$count" "$stock/chunk-b.bin" ||
-            die "읽기 실패 (섹터 $start). 기기가 RAM reader 상태인지 확인하고 다시 실행하면 처음부터 다시 받습니다."
+        printf '  조각 %2d/%d  %3d%%  (첫 번째 읽기)  \r' "$n" "$chunks" $((start * 100 / total))
+        rk_read "$start" "$count" "$stock/chunk-a.bin" || die "읽기 실패 (섹터 $start). 기기가 RAM reader 상태인지 확인하고 다시 실행하면 처음부터 다시 받습니다."
+        printf '  조각 %2d/%d  %3d%%  (두 번째 읽기)  \r' "$n" "$chunks" $((start * 100 / total))
+        rk_read "$start" "$count" "$stock/chunk-b.bin" || die "읽기 실패 (섹터 $start). 기기가 RAM reader 상태인지 확인하고 다시 실행하면 처음부터 다시 받습니다."
         [ "$(stat -c %s "$stock/chunk-a.bin")" -eq $((count * 512)) ] && [ "$(stat -c %s "$stock/chunk-b.bin")" -eq $((count * 512)) ] ||
             die "읽은 크기가 다릅니다 (섹터 $start)."
         cmp -s "$stock/chunk-a.bin" "$stock/chunk-b.bin" || die "두 번 읽은 내용이 다릅니다 (섹터 $start). 케이블·포트를 확인하세요."
         cat "$stock/chunk-a.bin" >> "$stock/emmc.img"
     done
     rm -f "$stock/chunk-a.bin" "$stock/chunk-b.bin"
-    printf '  100%%                                  \n'
+    printf '  조각 %2d/%d  100%%                          \n' "$chunks" "$chunks"
     (cd "$DEB" && "$PY" plf_image.py gpt stock/emmc.img > stock/layout-verified.json) || die '백업 검사 실패'
     [ "$(jq -r .full_image_and_both_gpts_verified "$stock/layout-verified.json")" = true ] ||
         die '백업의 양쪽 GPT 검사가 통과하지 못했습니다 (0xCC 채움 등). 백업을 쓰면 안 됩니다.'
@@ -363,21 +426,53 @@ step_backup() {
     ok "  전체 백업 완료: $stock/emmc.img"
 }
 
+# 원본 백업을 Windows 쪽에도 보관한다. (WSL 안의 파일이 지워져도 원본을 잃지 않도록. 복원은 WSL 안의 파일로 한다.)
 copy_backup_to_windows() {
     [ -d /mnt/c ] || return 0
     [ -n "${PLF_NO_WIN_COPY:-}" ] && return 0
-    if [ -f "$WIN_COPY/emmc.sha256" ] && (cd "$WIN_COPY" && sha256sum -c --status emmc.sha256 2> /dev/null); then return 0; fi
+    if [ -f "$WIN_COPY/emmc.sha256" ] && (cd "$WIN_COPY" && sha256sum -c --status emmc.sha256 2> /dev/null); then
+        [ -f "$PLAN" ] && cp -f "$PLAN" "$WIN_COPY/" 2> /dev/null
+        return 0
+    fi
     say ''
-    say "  백업을 Windows 쪽($WIN_COPY)에도 복사해 두면 WSL 을 지워도 복원할 수 있습니다 (약 16 GB, 몇 분)."
-    ask_yes_no '  복사할까요?' y || return 0
-    mkdir -p "$WIN_COPY" && cp -f "$DEB/stock/emmc.img" "$DEB/stock/emmc.sha256" "$DEB/stock/prefix-a.img" "$BASE/serial" "$WIN_COPY/" &&
-        (cd "$WIN_COPY" && sha256sum -c --status emmc.sha256) && ok "  복사·확인 완료: $WIN_COPY" ||
-        warn 'Windows 쪽 복사에 실패했습니다. WSL 안의 백업은 그대로 있습니다.'
+    say "  원본 백업을 Windows 쪽($WIN_COPY)에도 한 부 보관할 수 있습니다 (약 16 GB, 몇 분)."
+    say '  WSL 안의 백업이 지워지는 사고에 대비한 보관용입니다. 기기 시리얼·보안 데이터가 들어 있으니 남에게 주지 마세요.'
+    ask_yes_no '  보관해 둘까요?' y || return 0
+    local free; free="$(host_free_gb "$BASE")"
+    if [ -n "$free" ] && [ "$free" -lt 20 ]; then warn "Windows 드라이브 여유 공간이 부족해($free GB) 보관을 건너뜁니다."; return 0; fi
+    if mkdir -p "$WIN_COPY" && cp -f "$DEB/stock/emmc.img" "$DEB/stock/emmc.sha256" "$DEB/stock/prefix-a.img" "$DEB/stock/prefix-b.img" "$BASE/serial" "$WIN_COPY/" &&
+        (cd "$WIN_COPY" && sha256sum -c --status emmc.sha256); then
+        ok "  보관·확인 완료: $WIN_COPY"
+    else
+        warn 'Windows 쪽 보관에 실패했습니다. WSL 안의 백업은 그대로 있습니다.'
+    fi
 }
 
 # ----------------------------------------------------------------------------- 7단계: 설치 이미지 (8-3)
 
 PLAN="$AND/out/android15-ab326/install-plan.json"
+APPLY_MARK="$BASE/apply-started"
+DONE_MARK="$BASE/installed"
+INSPECT="${PLF_INSPECT:-$(dirname "$(readlink -f "$0")")/inspect_backup.py}"
+
+# 백업을 가이드 고정값과 비교한다 (읽기만 함). 막히는 이유를 이미지 만들기 전에 알려 준다.
+step_inspect() {
+    title '7단계 준비: 백업을 가이드가 검증한 ab326 과 비교 (PC 파일만 읽음)'
+    [ -f "$INSPECT" ] || { warn "검사 프로그램이 없습니다: $INSPECT (건너뜀)"; return 0; }
+    "$PY" "$INSPECT" "$PLF" "$DEB/stock/emmc.img" "$BASE/inspect.json"
+    case $? in
+        0) ok '  모든 고정값이 가이드와 같습니다.' ;;
+        2)
+            say ''
+            warn 'boot 영역의 남는 공간(채움값)만 가이드와 다르고, 실제 내용(커널·ramdisk)과 나머지 펌웨어는 같습니다.'
+            warn '가이드의 이미지 생성기는 boot 영역 전체 해시가 정확히 같을 때만 진행하므로 여기서 멈춥니다. 기기에는 아무것도 쓰지 않았습니다.'
+            say "  위 결과를 그대로 알려 주세요. (자세한 기록: $BASE/inspect.json)"
+            die '이미지 생성 전 확인 필요 (boot 채움값만 다름)'
+            ;;
+        3) die "가이드가 검증한 ab326 과 다른 펌웨어 부분이 있습니다. 이대로 진행하면 안 됩니다. 위 결과를 그대로 알려 주세요. (기록: $BASE/inspect.json)" ;;
+        *) die '백업 검사 중 오류가 났습니다. 위 메시지를 알려 주세요.' ;;
+    esac
+}
 
 step_build() {
     title '7단계: 이 기기 전용 Android 15 이미지 만들기 (기기에 쓰지 않음)'
@@ -385,44 +480,54 @@ step_build() {
     local out="$AND/out/android15-ab326"
     # 가이드 8-3: 실패한 출력 디렉터리 사용 금지 → 옆으로 치운다
     [ -e "$out" ] && mv "$out" "$out.failed-$(date +%Y%m%d-%H%M%S)"
+    need_space 15 '설치 이미지'
     local backup_sha
     backup_sha="$(cut -d' ' -f1 "$DEB/stock/emmc.sha256")"
-    say '  Google 백업 복원 앱(9-2절)은 처음 설치에서는 넣지 않습니다 (설치된 기기에서만 얻을 수 있음).'
+    say '  가이드 기본 구성과 다른 점: Google 백업 복원 앱(9-2절)은 넣지 않습니다. 이 앱은 Android 15 가 설치된 기기에서만 꺼낼 수 있습니다.'
     (cd "$AND" && run "$PY" build_android15_ab326.py \
         --backup "$DEB/stock/emmc.img" --backup-sha256 "$backup_sha" \
         --serial "$(cat "$BASE/serial")" --gsi-dir downloads/google-15 \
         --alpine downloads/alpine.tar.gz --mkbootimg "$DEB/tools/mkbootimg" \
         --host-tools tools/aosp --output out/android15-ab326) ||
-        die '이미지를 만들지 못했습니다. 기기 펌웨어(boot·vendor·odm 등)가 가이드가 검증한 ab326 과 정확히 같지 않으면 여기서 멈춥니다. 기기에는 아무것도 쓰지 않았습니다.'
+        die '이미지를 만들지 못했습니다. 기기 펌웨어가 가이드가 검증한 ab326 과 정확히 같지 않으면 여기서 멈춥니다. 기기에는 아무것도 쓰지 않았습니다.'
     [ -f "$PLAN" ] || die 'install-plan.json 이 만들어지지 않았습니다.'
     ok '  준비됨'
 }
 
 # ----------------------------------------------------------------------------- 8단계: check → apply → 재부팅 (8-4)
 
+RESTORE_HINT='복원하려면: Windows 에서는 Restore-ab326-Windows.bat 을 실행하세요. (WSL 안에서는 bash linux.sh restore)'
+
 step_flash() {
     title '8단계: 설치 (check → 확인 → apply → 재부팅)'
     wait_mode reader || die 'RAM reader 상태가 아닙니다.'
     (cd "$AND" && run "$PY" flash_android15_ab326.py check --rk "$RK" --plan "$PLAN") ||
-        die 'check 실패: 기기·백업·이미지가 서로 맞지 않습니다. 아무것도 쓰지 않았습니다.'
+        die 'check 실패: 기기·백업·이미지가 서로 맞지 않습니다. 이번 실행에서는 기기에 아무것도 쓰지 않았습니다.'
     say ''
     color "$c_bold" '  지금부터 기기에 씁니다.'
     say '   - super, userdata, metadata, cache, boot, 양쪽 GPT 를 씁니다. (U-Boot·Trust·vbmeta·misc 는 그대로)'
     say '   - 토스 결제 앱과 기기의 모든 데이터가 지워집니다. 16 MiB 마다 다시 읽어 비교하며, 수십 분 걸릴 수 있습니다.'
-    say '   - 진행 중에는 전원·USB 를 건드리지 마세요. PC 가 절전에 들어가지 않게 하세요.'
+    say '   - 진행 중에는 전원·USB 를 건드리지 말고, 이 창을 닫거나 Ctrl+C 를 누르지 마세요. PC 절전도 막아 두세요.'
     ask '  계속하려면 yes 를 입력하세요'
     [ "$REPLY" = yes ] || die '설치 전에 멈췄습니다. 기기에는 아무것도 쓰지 않았습니다.'
-    (cd "$AND" && run "$PY" flash_android15_ab326.py apply --erase-userdata --rk "$RK" --plan "$PLAN") || {
+    printf '%s\n' "$(date '+%F %T')" > "$APPLY_MARK"
+    trap '' INT TERM        # 기록 도중 Ctrl+C 로 조각이 반쯤 써지지 않게 막는다 (자식 프로세스에도 적용)
+    (cd "$AND" && run "$PY" flash_android15_ab326.py apply --erase-userdata --rk "$RK" --plan "$PLAN")
+    local code=$?
+    trap - INT TERM
+    if [ "$code" -ne 0 ]; then
         say ''
         color "$c_red" '  기록이 중간에 멈췄습니다. 기기를 재부팅하지 마세요(자동 재부팅 없음).'
-        say '  같은 창에서 이 프로그램을 다시 실행해 "복원" 을 고르면 원본 백업을 다시 씁니다.'
+        say "  $RESTORE_HINT"
         die 'apply 실패'
-    }
+    fi
+    rm -f "$APPLY_MARK"; printf '%s\n' "$(date '+%F %T')" > "$DONE_MARK"
     say '  모든 기록·비교 성공. 기기를 다시 시작합니다.'
     run "$RK" rd > /dev/null || warn '재부팅 명령이 실패했습니다. 전원선을 뽑았다 다시 꽂으세요.'
     title '완료'
     ok '  첫 부팅은 약 4분 걸립니다(ART 최적화). 토스 로고만 보고 멈췄다고 판단하지 마세요.'
-    say '  초기 설정: Wi-Fi → 날짜·시간 자동 → Google 로그인(문제가 생기면 건너뛰고 홈에서 Play 스토어로 로그인)'
+    say '  초기 설정: Wi-Fi → 날짜·시간 자동 → Google 로그인'
+    say '  Google 백업 복원 화면에서 오류가 나거나 반복되면(가이드 9-1): 로그인을 건너뛰고 홈에서 Play 스토어로 로그인하세요.'
     warn '이 설치에는 USB 진단 채널(가이드 5-C)이 들어 있습니다. USB 로 PC 에 연결하면 root 셸을 쓸 수 있으니 기기를 남에게 맡길 때 주의하세요.'
 }
 
@@ -432,15 +537,20 @@ do_restore() {
     title '순정으로 되돌리기 (가이드 11-2)'
     warn 'ab326 의 원본 전체 복원은 가이드 작성자도 실기에서 끝까지 확인하지 못한 경로입니다.'
     [ -f "$PLAN" ] || die "install-plan.json 이 없습니다: $PLAN"
-    [ -f "$DEB/stock/emmc.sha256" ] && (cd "$DEB/stock" && sha256sum -c --status emmc.sha256) || die '원본 전체 백업이 없거나 손상됐습니다.'
+    { [ -f "$DEB/stock/emmc.sha256" ] && (cd "$DEB/stock" && sha256sum -c --status emmc.sha256); } || die '원본 전체 백업이 없거나 손상됐습니다.'
     [ -f "$DEB/out/reader/RAM_ONLY_reader.uimg" ] || die 'RAM reader 이미지가 없습니다.'
     enter_reader restore
     say ''
     color "$c_bold" '  원본 백업을 다시 씁니다 (userdata, super, metadata, cache, boot, 양쪽 GPT).'
+    say '   - 진행 중에는 전원·USB 를 건드리지 말고, 이 창을 닫거나 Ctrl+C 를 누르지 마세요.'
     ask '  계속하려면 yes 를 입력하세요'
     [ "$REPLY" = yes ] || die '복원 전에 멈췄습니다.'
-    (cd "$AND" && run "$PY" flash_android15_ab326.py restore --erase-userdata --rk "$RK" --plan "$PLAN") ||
-        die '복원이 중간에 멈췄습니다. 재부팅하지 말고 다시 실행하세요.'
+    trap '' INT TERM
+    (cd "$AND" && run "$PY" flash_android15_ab326.py restore --erase-userdata --rk "$RK" --plan "$PLAN")
+    local code=$?
+    trap - INT TERM
+    [ "$code" -eq 0 ] || die '복원이 중간에 멈췄습니다. 재부팅하지 말고 Restore-ab326-Windows.bat 을 다시 실행하세요.'
+    rm -f "$APPLY_MARK" "$DONE_MARK"
     run "$RK" rd > /dev/null || warn '재부팅 명령이 실패했습니다. 전원선을 뽑았다 다시 꽂으세요.'
     title '완료'; ok '  원본 백업을 다시 썼습니다. 기기가 다시 시작합니다.'
 }
@@ -459,8 +569,18 @@ main() {
         install) ;;
         *) die "알 수 없는 명령: $cmd (install|restore|status)" ;;
     esac
+    if [ -f "$APPLY_MARK" ]; then
+        color "$c_red" '  지난번 설치(기록)가 끝까지 되지 않은 기록이 있습니다. 설치를 다시 하지 말고 먼저 복원하세요.'
+        die "$RESTORE_HINT"
+    fi
+    if [ -f "$DONE_MARK" ]; then
+        ok "  이 기기에는 이미 설치를 마쳤습니다 ($(cat "$DONE_MARK"))."
+        say "  다시 설치하려면 먼저 복원해야 합니다. $RESTORE_HINT"
+        return 0
+    fi
     title '토스 프론트 1세대 (PLF00WH · ab326) → Android 15 설치'
-    say '  - 가이드 작성자가 PLF00WH ab326 실기에서 설치·부팅·화면·터치·Wi-Fi·Play 스토어를 확인한 경로입니다.'
+    say '  - 가이드 작성자가 PLF00WH ab326 실기에서 설치·부팅·화면·터치·Wi-Fi·Play 스토어를 확인한 경로를 따릅니다.'
+    say '    (다른 점: 첫 설치에는 Google 백업 복원 앱을 넣지 않습니다.)'
     say '  - 토스 결제 기능과 기기의 모든 데이터가 지워집니다. 본인 소유 기기에만 쓰세요.'
     say '  - 기기에 쓰기 전에 16 GB 전체 백업을 받고, 펌웨어가 가이드와 정확히 같을 때만 진행합니다.'
     say '  - 처음엔 다운로드·빌드·백업 때문에 1~2시간 걸릴 수 있습니다. 중간에 멈춰도 다시 실행하면 이어서 합니다.'
@@ -469,7 +589,9 @@ main() {
     enter_reader install
     step_backup
     copy_backup_to_windows
+    step_inspect
     step_build
+    copy_backup_to_windows
     step_flash
     log '----- 끝 -----'
 }

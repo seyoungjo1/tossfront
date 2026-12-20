@@ -21,9 +21,13 @@ $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
 
+try { $WorkDir = [IO.Path]::GetFullPath($WorkDir).TrimEnd('\') } catch { }
+if ($WorkDir -notmatch '^[A-Za-z]:\\[^\\]') { Write-Host "작업 폴더는 C:\tfdeck 처럼 드라이브 문자로 시작하는 폴더여야 합니다: $WorkDir"; exit 1 }
+
 $Distro       = 'tossfront-ab326'
 $RootfsUrl    = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current/ubuntu-noble-wsl-amd64-24.04lts.rootfs.tar.gz'
 $RootfsSha    = '2a790896740b14d637dbdc583cce1ba081ac53b9e9cdb46dc09a2f73abbd9934'
+$RootfsSums   = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current/SHA256SUMS'
 $WatchIds     = @('2207:330c', '18d1:d00d')     # 순정 Loader·RAM reader, Fastboot
 $AbDir        = Join-Path $WorkDir 'ab326'
 $Log          = Join-Path $AbDir 'windows.log'
@@ -76,6 +80,13 @@ function Test-WslReady {
     return ($LASTEXITCODE -eq 0)
 }
 
+$drive = Get-PSDrive -Name $WorkDir.Substring(0, 1) -ErrorAction SilentlyContinue
+if ($drive -and $drive.Free) {
+    $freeGb = [math]::Floor($drive.Free / 1GB)
+    Say "  $($WorkDir.Substring(0,2)) 드라이브 여유 공간: $freeGb GB (백업·이미지·Windows 보관용 사본까지 약 50 GB 권장)"
+    if ($freeGb -lt 35) { Stop-Installer "여유 공간이 부족합니다 (최소 35 GB 필요). 공간을 비운 뒤 다시 실행하세요." }
+}
+
 Title '1단계: WSL2 준비'
 if (-not (Test-WslReady)) {
     Say '  WSL 이 없거나 아직 켜지지 않았습니다. 설치합니다 (몇 분).'
@@ -105,7 +116,19 @@ if ($distros -notmatch "(?m)^\s*$([regex]::Escape($Distro))\s*$") {
     if (-not $ok) {
         Say '  Ubuntu 공식 WSL 이미지 받는 중 (약 340 MB)...'
         try { Invoke-WebRequest -Uri $RootfsUrl -OutFile $tar -UseBasicParsing } catch { Stop-Installer "Ubuntu 이미지를 받지 못했습니다: $($_.Exception.Message)" }
-        if ((Get-FileHash -Algorithm SHA256 $tar).Hash.ToLower() -ne $RootfsSha) { Remove-Item -Force $tar; Stop-Installer 'Ubuntu 이미지의 SHA-256 이 공식 값과 다릅니다. 다시 실행하세요.' }
+        $got = (Get-FileHash -Algorithm SHA256 $tar).Hash.ToLower()
+        if ($got -ne $RootfsSha) {
+            # 공식 이미지가 새로 올라온 경우: 같은 폴더에 Canonical 이 올린 SHA256SUMS 와 대조한다
+            $listed = ''
+            try {
+                $sums = (Invoke-WebRequest -Uri $RootfsSums -UseBasicParsing).Content
+                if ($sums -is [byte[]]) { $sums = [Text.Encoding]::ASCII.GetString($sums) }
+                $line = ($sums -split "`n") | Where-Object { $_ -match 'ubuntu-noble-wsl-amd64-24\.04lts\.rootfs\.tar\.gz' } | Select-Object -First 1
+                if ($line) { $listed = ($line -split '\s+')[0].ToLower() }
+            } catch { }
+            if ($listed -ne $got) { Remove-Item -Force $tar; Stop-Installer 'Ubuntu 이미지의 SHA-256 이 공식 값과 다릅니다. 받는 중 손상됐을 수 있으니 다시 실행하세요.' }
+            Say '  공식 SHA256SUMS 와 일치하는 새 이미지입니다.' 'Green'
+        }
     }
     $dir = Join-Path $AbDir 'wsl'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -113,7 +136,7 @@ if ($distros -notmatch "(?m)^\s*$([regex]::Escape($Distro))\s*$") {
     & wsl.exe --import $Distro $dir $tar --version 2
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    if ($code -ne 0) { Stop-Installer "WSL 배포판을 만들지 못했습니다 (코드 $code)." }
+    if ($code -ne 0) { Stop-Installer "WSL 배포판을 만들지 못했습니다 (코드 $code). 위 메시지를 확인하세요. 'Virtual Machine Platform' 이나 BIOS 가상화가 꺼져 있으면 이렇게 됩니다." }
     Remove-Item -Force $tar
 }
 Say "  준비됨: $Distro" 'Green'
@@ -141,7 +164,20 @@ if (-not $usbipd) {
     $usbipd = Find-Usbipd
     if (-not $usbipd) { Stop-Installer 'usbipd-win 을 설치하지 못했습니다. https://github.com/dorssel/usbipd-win/releases 에서 MSI 를 받아 설치한 뒤 다시 실행하세요.' }
 }
-Say "  준비됨: $usbipd" 'Green'
+$ErrorActionPreference = 'Continue'
+$ver = (& $usbipd --version 2>$null | Out-String).Trim()
+$ErrorActionPreference = 'Stop'
+$major = 0
+if ($ver -match '(\d+)\.(\d+)') { $major = [int]$Matches[1] }
+if ($major -lt 4) {
+    Say "  usbipd-win 버전이 낮습니다 ($ver). 업데이트합니다..." 'Yellow'
+    $ErrorActionPreference = 'Continue'
+    & winget.exe upgrade --exact --id dorssel.usbipd-win --accept-source-agreements --accept-package-agreements --silent
+    $ver = (& $usbipd --version 2>$null | Out-String).Trim()
+    $ErrorActionPreference = 'Stop'
+    if (-not ($ver -match '^(\d+)' -and [int]$Matches[1] -ge 4)) { Stop-Installer "usbipd-win 4.0 이상이 필요합니다 (지금 $ver). https://github.com/dorssel/usbipd-win/releases 에서 최신 MSI 를 설치하세요." }
+}
+Say "  준비됨: $usbipd ($ver)" 'Green'
 
 # ----------------------------------------------------------------------------- 자동 USB 연결 감시
 
@@ -186,17 +222,35 @@ if (-not (Test-Path $linuxSrc)) { Stop-Job $job; Stop-Installer "linux.sh 가 �
 $linuxDst = Join-Path $AbDir 'linux.sh'
 $text = [IO.File]::ReadAllText($linuxSrc) -replace "`r`n", "`n"
 [IO.File]::WriteAllText($linuxDst, $text, (New-Object System.Text.UTF8Encoding($false)))
+$inspectSrc = Join-Path $PSScriptRoot 'inspect_backup.py'
+if (Test-Path $inspectSrc) {
+    $t = [IO.File]::ReadAllText($inspectSrc) -replace "`r`n", "`n"
+    [IO.File]::WriteAllText((Join-Path $AbDir 'inspect_backup.py'), $t, (New-Object System.Text.UTF8Encoding($false)))
+}
 $wslPath = '/mnt/' + $linuxDst.Substring(0, 1).ToLower() + ($linuxDst.Substring(2) -replace '\\', '/')
 
-$ErrorActionPreference = 'Continue'
-& wsl.exe -d $Distro -u root -- env "PLF_WIN_COPY=$('/mnt/' + $WorkDir.Substring(0,1).ToLower() + ($WorkDir.Substring(2) -replace '\\','/'))/ab326-backup" bash $wslPath $Task
-$code = $LASTEXITCODE
-$ErrorActionPreference = 'Stop'
+# 긴 백업·기록 동안 Windows 가 절전 모드에 들어가지 않게 한다 (끝나면 되돌림)
+try {
+    Add-Type -Namespace TossFront -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);' -ErrorAction SilentlyContinue
+    [void][TossFront.Power]::SetThreadExecutionState([uint32]2147483713)   # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_AWAYMODE_REQUIRED
+    Say '  작업하는 동안 PC 절전 모드를 막습니다. (화면은 꺼져도 됩니다)' 'Green'
+} catch { Warn '절전 모드를 막지 못했습니다. 전원 설정에서 절전 모드를 꺼 두세요.' }
 
-Stop-Job $job -ErrorAction SilentlyContinue
-Remove-Job $job -Force -ErrorAction SilentlyContinue
-Write-Log "----- 끝 (코드 $code) -----"
-Write-Host ''
-if ($code -eq 0) { Say '  끝났습니다.' 'Green' } else { Say "  WSL 안의 진행이 코드 $code 로 끝났습니다. 위 메시지를 확인하세요. 다시 실행하면 이어서 진행합니다." 'Yellow' }
-Say "  기록: $Log  /  WSL 안: /root/tossfront-ab326/ab326.log" 'DarkGray'
-Read-Host '창을 닫으려면 Enter 를 누르세요' | Out-Null
+$winCopy = '/mnt/' + $WorkDir.Substring(0, 1).ToLower() + ($WorkDir.Substring(2) -replace '\\', '/') + '/ab326-backup'
+$code = 1
+try {
+    $ErrorActionPreference = 'Continue'
+    & wsl.exe -d $Distro -u root -- env "PLF_WIN_COPY=$winCopy" bash $wslPath $Task
+    $code = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = 'Continue'
+    try { [void][TossFront.Power]::SetThreadExecutionState([uint32]2147483648) } catch { }
+    Stop-Job $job -ErrorAction SilentlyContinue
+    Remove-Job $job -Force -ErrorAction SilentlyContinue
+    Write-Log "----- 끝 (코드 $code) -----"
+    Write-Host ''
+    if ($code -eq 0) { Say '  끝났습니다.' 'Green' }
+    else { Say "  WSL 안의 진행이 코드 $code 로 끝났습니다. 위 메시지를 확인하세요. 같은 bat 을 다시 실행하면 끝난 단계는 건너뛰고 이어서 진행합니다." 'Yellow' }
+    Say "  기록: $Log  /  WSL 안: /root/tossfront-ab326/ab326.log" 'DarkGray'
+    Read-Host '창을 닫으려면 Enter 를 누르세요' | Out-Null
+}
