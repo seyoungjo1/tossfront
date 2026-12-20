@@ -9,7 +9,8 @@
 남는 공간은 0 으로 채우므로, 채움값만 다르면 만들어지는 결과는 같다.
 
 사용: python3 inspect_backup.py <plf-tools 폴더> <emmc.img> [결과 json]
-종료 코드: 0 = 모든 고정값 일치, 2 = boot 채움값만 다름(나머지 일치), 3 = 그 밖의 불일치, 1 = 검사 오류
+종료 코드: 0 = 모든 고정값 일치, 2 = boot 채움값만 다름(나머지 일치),
+           4 = 커널·나머지 펌웨어는 같고 boot 안의 ramdisk·자원·dtb 만 다름, 3 = 그 밖의 불일치, 1 = 검사 오류
 """
 import gzip
 import hashlib
@@ -92,6 +93,8 @@ def main():
             region[name] = read_at(f, p['start_lba'] * 512, p['bytes'])
             sha = hashlib.sha256(region[name]).hexdigest()
             put(name, sha == a.STOCK[name], f'sha256={sha} 가이드={a.STOCK[name]}')
+            if name == 'boot':
+                report['boot_partition_sha256'] = sha
 
     # boot 이미지 구조 (Android boot header v2)
     boot = region['boot']
@@ -152,6 +155,10 @@ def main():
         verdict, code = 'all_match', 0
     elif not checks['boot']['ok'] and not others and detail and not detail['tail_all_zero']:
         verdict, code = 'boot_padding_only', 2
+    elif not checks['boot']['ok'] and not others and all(
+            checks.get(k, {}).get('ok') for k in ('kernel', 'kernel_patch', 'ramdisk_fstab', 'uboot', 'vbmeta',
+                                                  'trust', 'vendor', 'odm', 'full_backup')):
+        verdict, code = 'boot_own_components', 4
     else:
         verdict, code = 'mismatch', 3
     report['verdict'] = verdict
@@ -168,6 +175,8 @@ def main():
     print({'all_match': '결론: 모든 고정값이 가이드와 같습니다. 이미지 생성을 그대로 진행할 수 있습니다.',
            'boot_padding_only': '결론: boot 이미지 내용(커널·ramdisk 등)과 나머지 펌웨어는 가이드와 같고, '
                                 'boot 영역 뒤의 남는 공간(채움값)만 다릅니다.',
+           'boot_own_components': '결론: 커널과 나머지 펌웨어(U-Boot·vbmeta·Trust·vendor·odm)는 가이드와 같고, '
+                                  'boot 안의 ramdisk·로고 자원·dtb 중 일부만 다릅니다. 이 부분은 이 기기 자신의 것을 그대로 씁니다.',
            'mismatch': '결론: 가이드가 검증한 펌웨어와 실제로 다른 부분이 있습니다. 이대로 진행하면 안 됩니다.'}[verdict])
     if out_json:
         out_json.write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n')

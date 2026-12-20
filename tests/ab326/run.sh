@@ -68,7 +68,7 @@ check "순서: reader 만들기 → 진입 → 백업 읽기 → 이미지 → c
 check "진입은 --execute 로, 설치용(--recovery-only 아님)" bash -c "grep 'enter' '$W/log' | grep -q -- '--execute' && ! grep 'enter' '$W/log' | grep -q -- '--recovery-only'"
 check "백업 파일 크기가 eMMC 전체와 같음" test "$(stat -c %s "$W/home/plf-tools/debian/stock/emmc.img")" -eq $((TOTAL * 512))
 check "시리얼을 저장함" test "$(cat "$W/home/serial")" = ABC123
-check "Google 백업 앱 없이 이미지를 만듦" logged 'build_android noapk'
+check "Google 백업 앱 없이, 가이드 원본 생성기로 이미지를 만듦" logged 'build_android noapk build_android15_ab326.py 184d6285'
 
 # 2. 이미 설치된 뒤 복원
 SAVED="$W"
@@ -190,6 +190,21 @@ plug 'USB download gadget'
 go "$tmp/linux.sh" install 'ABC123\nyes\n' FAKE_FAIL=flash-apply
 check "apply 실패 뒤: apply-started 표시가 남음" test -f "$W/home/apply-started"
 check "apply 실패 안내에 복원 실행 파일 이름이 나옴" has 'Restore-ab326-Windows.bat'
+
+# 18. 커널·나머지 펌웨어는 같고 boot 일부만 다름(4): "계속" 을 입력하면 boot 고정값만 바꾼 생성기 사본으로 진행
+new_world own_boot
+plug 'USB download gadget'
+go "$tmp/linux.sh" install 'ABC123\n계속\nyes\n' FAKE_INSPECT=4
+check "boot 일부만 다름: '계속' 입력 뒤 끝까지 진행" test "$CODE" = 0
+check "boot 일부만 다름: 사본 생성기(ownboot)로 이미지를 만들고 boot 고정값이 이 기기 값으로 바뀜" logged 'build_android noapk build_android15_ab326_ownboot.py abababab'
+check "boot 일부만 다름: 사본은 boot 한 줄만 원본과 다름" bash -c "[ \$(diff '$W/home/plf-tools/android/build_android15_ab326.py' '$W/home/plf-tools/android/build_android15_ab326_ownboot.py' | grep -c '^[<>]') -eq 2 ]"
+check "boot 일부만 다름: 동의 기록을 남김" test -f "$W/home/own-boot-accepted"
+
+# 19. 같은 경우에 "계속" 대신 다른 답이면 이미지 만들기 전에 멈춤
+new_world own_boot_no
+plug 'USB download gadget'
+go "$tmp/linux.sh" install 'ABC123\n아니\nyes\n' FAKE_INSPECT=4
+check "boot 일부만 다름: 동의하지 않으면 이미지·쓰기 없이 멈춤" bash -c "[ $CODE != 0 ] && ! grep -q -e build_android -e flash '$W/log'"
 
 echo
 echo "통과 $pass, 실패 $failed"

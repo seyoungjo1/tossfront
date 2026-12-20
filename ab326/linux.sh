@@ -454,6 +454,8 @@ PLAN="$AND/out/android15-ab326/install-plan.json"
 APPLY_MARK="$BASE/apply-started"
 DONE_MARK="$BASE/installed"
 INSPECT="${PLF_INSPECT:-$(dirname "$(readlink -f "$0")")/inspect_backup.py}"
+OWN_BOOT_MARK="$BASE/own-boot-accepted"      # 사용자가 '이 기기 자신의 boot 구성요소 사용' 에 동의한 기록 (boot 해시)
+BUILDER='build_android15_ab326.py'
 
 # 백업을 가이드 고정값과 비교한다 (읽기만 함). 막히는 이유를 이미지 만들기 전에 알려 준다.
 step_inspect() {
@@ -469,9 +471,41 @@ step_inspect() {
             say "  위 결과를 그대로 알려 주세요. (자세한 기록: $BASE/inspect.json)"
             die '이미지 생성 전 확인 필요 (boot 채움값만 다름)'
             ;;
+        4) accept_own_boot ;;
         3) die "가이드가 검증한 ab326 과 다른 펌웨어 부분이 있습니다. 이대로 진행하면 안 됩니다. 위 결과를 그대로 알려 주세요. (기록: $BASE/inspect.json)" ;;
         *) die '백업 검사 중 오류가 났습니다. 위 메시지를 알려 주세요.' ;;
     esac
+}
+
+# 커널·U-Boot·vbmeta·Trust·vendor·odm 은 가이드와 같고 boot 안의 ramdisk·자원·dtb 만 다를 때.
+# 가이드 생성기는 boot 영역 전체 해시를 고정해 두었으므로, 그 한 줄만 이 기기 값으로 바꾼 사본을 쓴다.
+# 커널 해시·커널 패치 자리·fstab 검사 등 나머지 모든 검사는 그대로 남는다.
+accept_own_boot() {
+    local sha
+    sha="$(jq -r '.boot_partition_sha256 // empty' "$BASE/inspect.json" 2> /dev/null)"
+    [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || die '검사 결과에서 boot 해시를 읽지 못했습니다.'
+    if [ -f "$OWN_BOOT_MARK" ] && [ "$(cat "$OWN_BOOT_MARK")" = "$sha" ]; then
+        ok '  이 기기 자신의 boot 구성요소를 쓰기로 이미 동의하셨습니다.'
+    else
+        say ''
+        color "$c_bold" '  확인이 필요합니다'
+        say '   - 커널과 나머지 펌웨어(U-Boot·vbmeta·Trust·vendor·odm)는 가이드 작성자가 검증한 기기와 같습니다.'
+        say '   - boot 안의 ramdisk(초기 시작 파일)·로고 자원·dtb(하드웨어 설정) 중 일부만 다릅니다.'
+        say '     설치 이미지에는 이 부분을 이 기기 자신의 것으로 그대로 씁니다.'
+        warn '이 조합(이 기기의 ramdisk + Android 15)은 아직 아무도 실기에서 시험하지 않았습니다. 부팅되지 않을 수 있습니다.'
+        say '   - 부팅되지 않아도 U-Boot·Trust·vbmeta 는 건드리지 않으므로, 초기화 버튼 + 전원으로 다시 들어가'
+        say '     Restore-ab326-Windows.bat 으로 원본 백업을 되돌리는 길이 남습니다. (복원도 가이드에서 실기 미검증)'
+        ask '  위 내용을 이해했고 진행하려면 "계속" 이라고 입력하세요'
+        [ "$REPLY" = '계속' ] || die '진행하지 않기로 하셨습니다. 기기에는 아무것도 쓰지 않았습니다.'
+        printf '%s\n' "$sha" > "$OWN_BOOT_MARK"
+    fi
+    # 생성기 사본: boot 고정값 한 줄만 바꾸고, 다른 줄이 하나도 바뀌지 않았는지 확인한다
+    local src="$AND/build_android15_ab326.py" dst="$AND/build_android15_ab326_ownboot.py" pin="184d6285bc53ca1ff854d9b6722fa359cb1de04bb377ef020771f87afb110d51"
+    [ "$(grep -c "'boot': '$pin'," "$src")" -eq 1 ] || die '가이드 생성기에서 boot 고정값 줄을 찾지 못했습니다.'
+    sed "s/'boot': '$pin',/'boot': '$sha',/" "$src" > "$dst"
+    [ "$(diff "$src" "$dst" | grep -c '^[<>]')" -eq 2 ] || { rm -f "$dst"; die '생성기 사본을 만들다 예상하지 못한 차이가 생겼습니다.'; }
+    BUILDER='build_android15_ab326_ownboot.py'
+    ok "  boot 고정값만 이 기기 값으로 바꾼 생성기 사본을 씁니다 ($BUILDER)."
 }
 
 step_build() {
@@ -484,7 +518,7 @@ step_build() {
     local backup_sha
     backup_sha="$(cut -d' ' -f1 "$DEB/stock/emmc.sha256")"
     say '  가이드 기본 구성과 다른 점: Google 백업 복원 앱(9-2절)은 넣지 않습니다. 이 앱은 Android 15 가 설치된 기기에서만 꺼낼 수 있습니다.'
-    (cd "$AND" && run "$PY" build_android15_ab326.py \
+    (cd "$AND" && run "$PY" "$BUILDER" \
         --backup "$DEB/stock/emmc.img" --backup-sha256 "$backup_sha" \
         --serial "$(cat "$BASE/serial")" --gsi-dir downloads/google-15 \
         --alpine downloads/alpine.tar.gz --mkbootimg "$DEB/tools/mkbootimg" \
