@@ -85,10 +85,10 @@
 
   /* 분류(제목으로) — TV 대시보드 일정 화면(sample/자료/03_일정)과 같은 규칙·색 */
   var CATS = [
-    { k: '휴가', re: /휴가|연차|반차|대체휴|휴무/, c: '#e5484d' },
-    { k: '출장', re: /출장|방문|견학/, c: '#f0883e' },
-    { k: '교육', re: /교육|세미나|워크숍|워크샵|HACCP|훈련/i, c: '#9b59d6' },
-    { k: '기타', re: /./, c: '#4f7be8' },
+    { k: '휴가', re: /휴가|연차|반차|대체휴|휴무/, c: '#f04452' },
+    { k: '출장', re: /출장|방문|견학/, c: '#ff8a00' },
+    { k: '교육', re: /교육|세미나|워크숍|워크샵|HACCP|훈련/i, c: '#8b5cf6' },
+    { k: '기타', re: /./, c: '#3182f6' },
   ];
   function catOf(s) { for (var i = 0; i < CATS.length; i++) if (CATS[i].re.test(s)) return CATS[i]; return CATS[3]; }
 
@@ -119,7 +119,9 @@
       id: String(entry['@unid'] || entry['@noteid'] || '') + '|' + (v('$144') || sd) + '|' + (v('$146') || ed),
       title: title, start: start, end: end, allDay: allDay,
       location: v('$Custom').split('|').filter(function (s) { return s.trim(); }).join(' '),
-      people: who ? [who] : [], cat: cat.k, color: /^#?[0-9a-f]{3,6}$/i.test(color) ? (color[0] === '#' ? color : '#' + color) : cat.c,
+      people: who ? [who] : [], cat: cat.k,
+      // 휴가·출장·교육은 범례와 같은 분류 색, 기타만 그룹웨어가 준 색($Color)을 쓴다
+      color: cat.k === '기타' && /^#?[0-9a-f]{3,6}$/i.test(color) ? (color[0] === '#' ? color : '#' + color) : cat.c,
       cols: cols,
     };
   }

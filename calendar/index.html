@@ -3,63 +3,61 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f1216">
+<meta name="theme-color" content="#f2f4f6">
 <title>오늘의 일정</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="stage">
-  <header class="top">
-    <div class="clock">
-      <div class="time" id="time">--:--</div>
-      <div class="date" id="date"></div>
-      <div class="holiday" id="holiday"></div>
+  <header class="hd">
+    <div class="hd-l">
+      <div class="hd-date" id="dDate"></div>
+      <div class="hd-sub" id="dSub"></div>
     </div>
-    <div class="wx" id="wx">
-      <div class="wx-ico" id="wxIco"></div>
-      <div class="wx-txt">
-        <div class="wx-temp" id="wxTemp">--°</div>
-        <div class="wx-desc" id="wxDesc">날씨 불러오는 중</div>
-        <div class="wx-hl" id="wxHl"></div>
-      </div>
+    <div class="hd-r">
+      <div class="wx" id="wx"><span class="wx-ico" id="wxIco"></span><span class="wx-t" id="wxTemp">--°</span><span class="wx-d" id="wxDesc"></span></div>
+      <div class="clock" id="time">--:--</div>
     </div>
   </header>
 
-  <section class="today">
-    <div class="sec-head">
-      <h2>오늘의 일정</h2>
-      <span class="count" id="todayCount"></span>
-    </div>
-    <div class="list" id="todayList"></div>
-    <div class="sec-head small">
-      <h3>다가오는 일정</h3>
-    </div>
-    <div class="list compact" id="upList"></div>
+  <section class="hero" id="hero"></section>
+
+  <section class="away" id="away"></section>
+
+  <section class="card agenda">
+    <div class="card-h"><h2>오늘 일정</h2><span class="cnt" id="todayCount"></span></div>
+    <div class="rows" id="todayList"></div>
+    <div class="card-h sub" id="upHead"><h3>다가오는 일정</h3></div>
+    <div class="rows up" id="upList"></div>
   </section>
 
-  <section class="month">
+  <section class="card month">
     <div class="m-head">
-      <button class="nav" id="prevM" aria-label="이전 달">‹</button>
-      <div class="m-title" id="mTitle"></div>
-      <button class="nav" id="nextM" aria-label="다음 달">›</button>
-      <button class="pill" id="goToday">오늘</button>
+      <div class="m-title"><b id="mMonth"></b><span id="mYear"></span></div>
+      <div class="m-legend" id="legend"></div>
+      <div class="m-nav">
+        <button class="ic" id="prevM" aria-label="이전 달"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <button class="pill" id="goToday">오늘</button>
+        <button class="ic" id="nextM" aria-label="다음 달"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
     </div>
     <div class="dow"><span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span></div>
-    <div class="grid" id="grid"></div>
+    <div class="weeks" id="grid"></div>
   </section>
 
-  <footer class="foot">
+  <footer class="ft">
     <span id="status">불러오는 중…</span>
-    <button class="gear" id="openSettings" aria-label="설정">설정</button>
+    <button class="ft-btn" id="openSettings">설정</button>
   </footer>
 </div>
 
-<!-- 날짜별 일정 · 일정 자세히 · 설정은 같은 틀을 쓴다 -->
 <div class="sheet" id="sheet" hidden>
   <div class="sheet-card" role="dialog" aria-modal="true">
-    <button class="close" id="sheetClose" aria-label="닫기">×</button>
+    <div class="grab"></div>
+    <button class="close" id="sheetClose" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <div id="sheetBody"></div>
   </div>
 </div>
