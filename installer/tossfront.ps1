@@ -29,6 +29,12 @@ $TfAsset     = 'tf.exe'
 # Release 에 tf.exe 가 없을 때 이 PC 에서 직접 빌드할 소스. 바뀌지 않게 커밋으로 고정한다.
 $TfSourceCommit = '78719cb04a957ae7bcc5b4aec056b45d5866b58a'
 $DotnetChannel  = '9.0'
+# tf 가 실행 파일 안에 넣는 libusb. 소스의 Tf.csproj 에 적힌 것과 같은 wheel·해시다.
+# 그 csproj 의 압축 풀기 단계(MSBuild Unzip 의 Include)가 Windows 에서 파일을 꺼내지 못해 빌드가 실패하므로
+# 빌드 전에 이 프로그램이 직접 꺼내 둔다. 파일이 이미 있으면 csproj 는 그 단계를 건너뛴다.
+$LibUsbWheelUrl = 'https://files.pythonhosted.org/packages/da/68/08ff45393bf018d40c6a3483830c47a0fcc72b942f51f5b10ec41a214c00/libusb_package-1.0.30.1-py3-none-win_amd64.whl'
+$LibUsbWheelSha = '57ed575796016854a85fb6e58a6735e26b166c46a98a6bd2d636caae98638a68'
+$LibUsbDllSha   = '698752cd7f4634c36a7e5dd18006ef27b839fd851db571b3991c750351d8bf55'
 $GuideUrl    = 'https://gist.github.com/luftaquila/f15c2db7a4a81bde3f6d7ba9b983d71c'
 $PadPhotoUrl = 'https://gall.dcinside.com/mgallery/board/view/?id=sunmitechnology&no=26'
 $Gen2PadUrl  = 'https://gall.dcinside.com/mgallery/board/view/?id=sff&no=1750496'
@@ -141,6 +147,38 @@ function Find-Dotnet {
     return $null
 }
 
+function Install-LibUsbForBuild([string]$SrcDir) {
+    $dir = Join-Path $SrcDir 'builder\native\Tf\obj\libusb\win-x64\libusb_package'
+    $dll = Join-Path $dir 'libusb-1.0.dll'
+    if ((Test-Path $dll) -and (Get-FileHash -Algorithm SHA256 -Path $dll).Hash.ToLower() -eq $LibUsbDllSha) { return }
+    Say '  libusb 준비 중...'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $wheel = Join-Path $WorkDir 'libusb.whl'
+    try {
+        Save-Url $LibUsbWheelUrl $wheel
+    } catch {
+        Stop-Installer "libusb 를 받지 못했습니다: $($_.Exception.Message)"
+    }
+    if ((Get-FileHash -Algorithm SHA256 -Path $wheel).Hash.ToLower() -ne $LibUsbWheelSha) {
+        Remove-Item -Force $wheel
+        Stop-Installer '받은 libusb 의 SHA-256 이 tf 소스에 적힌 값과 다릅니다. 다시 실행해 주세요.'
+    }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($wheel)
+    try {
+        $entry = $zip.Entries | Where-Object { $_.FullName -eq 'libusb_package/libusb-1.0.dll' } | Select-Object -First 1
+        if ($null -eq $entry) { Stop-Installer 'libusb 패키지 안에 libusb-1.0.dll 이 없습니다.' }
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dll, $true)
+    } finally {
+        $zip.Dispose()
+    }
+    Remove-Item -Force $wheel
+    if ((Get-FileHash -Algorithm SHA256 -Path $dll).Hash.ToLower() -ne $LibUsbDllSha) {
+        Stop-Installer '꺼낸 libusb-1.0.dll 의 SHA-256 이 예상과 다릅니다.'
+    }
+    Say '  libusb 준비됨 (SHA-256 확인)' 'Green'
+}
+
 function Build-TfFromSource {
     $short = $TfSourceCommit.Substring(0, 7)
     Say ''
@@ -186,7 +224,9 @@ function Build-TfFromSource {
         if (-not (Test-Path (Join-Path $srcDir 'builder\native\Tf\Tf.csproj'))) { Stop-Installer "받은 소스에 builder\native\Tf 가 없습니다: $srcDir" }
     }
 
-    Say '  tf.exe 빌드 중... (처음엔 NuGet 패키지·libusb 를 받느라 몇 분 걸립니다)'
+    if ($TfRuntime -eq 'win-x64') { Install-LibUsbForBuild $srcDir }
+
+    Say '  tf.exe 빌드 중... (처음엔 NuGet 패키지를 받느라 몇 분 걸립니다)'
     $outDir = Join-Path $WorkDir 'tf-build'
     if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
     $ErrorActionPreference = 'Continue'
