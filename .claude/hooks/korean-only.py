@@ -9,6 +9,14 @@ import re
 import sys
 
 WORD = re.compile(r"[A-Za-z][A-Za-z'’\-]*")
+# 기술 이름 나열(vendor, odm, vbmeta, Trust)은 문장이 아니다. 영어 기능어가 하나라도 있어야 문장으로 본다.
+FUNCTION_WORDS = {
+    'a', 'an', 'the', 'is', 'are', 'was', 'were', 'be', 'been', 'it', 'its', 'this', 'that', 'these', 'those',
+    'i', 'you', 'we', 'they', 'he', 'she', 'my', 'your', 'our', 'to', 'of', 'in', 'on', 'for', 'with', 'from',
+    'and', 'or', 'but', 'so', 'if', 'then', 'not', 'no', 'will', 'can', 'should', 'would', 'do', 'does', 'did',
+    'have', 'has', 'had', 'there', 'here', "it's", "isn't", "don't", "i'll", "i'm", "you'll", "that's", 'what',
+    'which', 'when', 'where', 'how', 'why', 'now', 'just', 'only', 'also', 'still', 'already', 'into', 'as',
+}
 
 
 def real_user(entry):
@@ -29,7 +37,7 @@ def english_lines(text):
         # 한글이 아닌 구간마다 영어 단어가 몇 개 이어지는지 센다
         for chunk in re.split(r'[\uac00-\ud7a3\u3131-\u318e]+', line):
             words = WORD.findall(chunk)
-            if len(words) >= 4:
+            if len(words) >= 4 and any(w.lower() in FUNCTION_WORDS for w in words):
                 found.append(line.strip()[:80])
                 break
     return found
