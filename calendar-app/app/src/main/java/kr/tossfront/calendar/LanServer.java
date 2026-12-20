@@ -11,6 +11,8 @@ import java.net.DatagramSocket;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.MulticastSocket;
+import java.net.SocketTimeoutException;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -18,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 
@@ -42,7 +45,8 @@ public class LanServer {
     private final Listener listener;
     private volatile boolean running;
     private ServerSocket server;
-    private DatagramSocket finder;
+    private MulticastSocket finder;
+    private final HashSet<String> joined = new HashSet<>();
     private volatile long lastAt;
     private volatile String lastFrom = "";
 
@@ -56,10 +60,12 @@ public class LanServer {
         server = new ServerSocket();
         server.setReuseAddress(true);
         server.bind(new InetSocketAddress(httpPort));                 // 모든 주소 (IPv4 · IPv6)
-        finder = new DatagramSocket(null);
+        finder = new MulticastSocket(null);
         finder.setReuseAddress(true);
         finder.setBroadcast(true);
         finder.bind(new InetSocketAddress(findPort));
+        finder.setSoTimeout(30000);
+        joinAllNodes();
         Thread a = new Thread(this::acceptLoop, "tfcal-lan-http"); a.setDaemon(true); a.start();
         Thread b = new Thread(this::findLoop, "tfcal-lan-find"); b.setDaemon(true); b.start();
     }
@@ -93,13 +99,30 @@ public class LanServer {
         return "{\"app\":\"tfcal\",\"version\":\"" + esc(version) + "\",\"name\":\"" + esc(name) + "\",\"port\":" + httpPort() + "}";
     }
 
+    /**
+     * IPv6 '같은 선의 모든 기기'(ff02::1) 그룹에 랜 카드마다 가입한다. 리눅스(안드로이드)는 가입 없이도 받지만
+     * 윈도우 등은 가입한 소켓에만 넘겨주므로 확실하게. 케이블을 나중에 꽂아도 되게 30초마다 새 카드를 다시 본다.
+     */
+    private void joinAllNodes() {
+        try {
+            InetAddress all = InetAddress.getByName("ff02::1");
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                try {
+                    if (!ni.isUp() || ni.isLoopback() || !ni.supportsMulticast() || joined.contains(ni.getName())) continue;
+                    finder.joinGroup(new InetSocketAddress(all, 0), ni);
+                    joined.add(ni.getName());
+                } catch (IOException ignored) { }
+            }
+        } catch (Exception ignored) { }
+    }
+
     // ── 찾기 (UDP) ──
     private void findLoop() {
         byte[] buf = new byte[512];
         while (running) {
             try {
                 DatagramPacket p = new DatagramPacket(buf, buf.length);
-                finder.receive(p);
+                try { finder.receive(p); } catch (SocketTimeoutException t) { joinAllNodes(); continue; }
                 String msg = new String(p.getData(), 0, p.getLength(), StandardCharsets.UTF_8);
                 if (!msg.startsWith("TFCAL?")) continue;
                 byte[] out = ("TFCAL!" + hello()).getBytes(StandardCharsets.UTF_8);
