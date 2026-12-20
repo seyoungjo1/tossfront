@@ -143,6 +143,17 @@
       if (obj.updatedAt) srcUpdated = +obj.updatedAt;
     }
     var r = window.Domino.normalize(obj, S.map); EVENTS = r.events; COLUMNS = r.columns;
+    applyHolidays(obj && typeof obj === 'object' ? obj.holidays : null);
+  }
+  /* 공휴일: PC(dswcal)가 공식 API(한국천문연구원 특일 정보)에서 받아 일정과 함께 보낸 해는 그것으로 통째로 바꾸고,
+     그 밖의 해는 앱에 들어 있는 표(holidays.js)를 쓴다 */
+  var BUILTIN_HOL = Object.assign({}, window.HOLIDAYS || {}), HOL_SRC = { years: [] };
+  function applyHolidays(h) {
+    if (!h || !h.days || !h.years || !h.years.length) return;
+    var out = {}, years = h.years.map(String);
+    Object.keys(BUILTIN_HOL).forEach(function (k) { if (years.indexOf(k.slice(0, 4)) < 0) out[k] = BUILTIN_HOL[k]; });
+    Object.keys(h.days).forEach(function (k) { if (/^\d{4}-\d{2}-\d{2}$/.test(k)) out[k] = String(h.days[k]); });
+    window.HOLIDAYS = out; HOL_SRC = { years: years };
   }
   function loadCache() {
     try {
@@ -564,7 +575,9 @@
     var colPairs = [['', '자동']].concat(COLUMNS.map(function (c) { return [c, c]; }));
     var ex = EVENTS.filter(function (e) { return e.cols && Object.keys(e.cols).length; })[0], sample = '';
     if (ex) sample = Object.keys(ex.cols).map(function (k) { return k + ' = ' + ex.cols[k].list.join(' | '); }).join('\n');
-    openSheet('<h2>설정</h2><div class="form">' +
+    var holTxt = HOL_SRC.years.length ? '공식 자료(한국천문연구원 특일 정보) ' + HOL_SRC.years.join('·') + '년 + 그 밖의 해는 앱에 들어 있는 표'
+      : '앱에 들어 있는 표 (' + (window.HOLIDAYS_UNTIL || '') + '년까지) — PC 의 dswcal 에 공휴일 인증키를 넣으면 공식 자료로 바뀝니다';
+    openSheet('<h2>설정</h2><div class="form">' + '<div class="help" style="margin-top:0">공휴일: ' + esc(holTxt) + '</div>' +
       '<label>일정판 주소</label><input id="fUrl" placeholder="https://<프로젝트>-default-rtdb.<지역>.firebasedatabase.app/tossfront/osan" value="' + esc(S.url) + '">' +
       '<div class="help">PC 의 dswcal(cert.bat 화면 → 토스 프론트 일정판)에 나온 <b>일정판 주소</b>를 그대로 넣습니다. 1분마다 바뀜 표시와 메모를 보고, 일정이 바뀌었을 때만 전체를 받습니다. JSON 파일 주소(끝이 .json)도 됩니다. 비우면 예시를 보여 줍니다.</div>' +
       '<label>화면</label><div class="row3">' + sel('fTheme', S.theme, [['light', '밝은 화면'], ['dark', '어두운 화면']]) +

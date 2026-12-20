@@ -56,6 +56,8 @@ dswcal ──▶ <일정판 주소>/calendar (바뀌었을 때만) · /calendarM
 
 ### 공통
 
+- **공휴일**: dswcal 에 공공데이터포털 '한국천문연구원_특일 정보' 인증키를 넣으면 올해 · 내년 공식 공휴일을 하루 한 번 받아 일정과 함께 보냅니다 (랜 · Firebase 둘 다). 일정판 [설정] 맨 위에 어느 자료를 쓰는지 나옵니다.
+
 - dswcal 은 매번 SSO 로그인을 하므로 작업 스케줄러는 **근무 시간에 15~30분 간격**을 권합니다.
 - 받기에 실패하거나 PC 가 꺼져 있으면 마지막으로 받은 일정·메모를 계속 보여 줍니다. 하루 넘게 새로 받지 못하면 바닥 줄에 알립니다.
 - 메모는 '보일 마지막 날' 이 지나면 저절로 숨고, 칸을 넘치면 6초마다 한 쪽씩 넘어갑니다.
@@ -88,7 +90,7 @@ dswcal 이 저장하는 `CustomEventList.json`(노츠 캘린더 뷰 JSON)을 그
 
 - `index.html` · `style.css` · `app.js` — 화면 (APK 도 이 파일들을 그대로 넣어 씁니다)
 - `domino.js` — JSON → 일정 목록
-- `holidays.js` — 2026~2027 공휴일 (2028 은 월력요항이 나오면 추가)
+- `holidays.js` — 2026~2027 공휴일 표 (예비용). PC 의 dswcal 에 공휴일 인증키를 넣으면 한국천문연구원 특일 정보 API 의 공식 공휴일(대체 · 임시공휴일 · 선거일 포함)을 일정과 함께 받아, 받은 해는 그것으로 바꿉니다
 - `vendor/qrcode.js` — qrcode-generator 1.4.4 (MIT, Kazuhiko Arase)
 - `fonts/` — Pretendard Variable 1.3.9 (SIL OFL 1.1, 라이선스 파일 함께)
 - `manifest.webmanifest` · `sw.js` · `icons/` — 웹으로 열 때의 홈 화면 앱 · 오프라인
