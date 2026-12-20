@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ollama 모델 정리</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --line: #e3e6ea; --text: #1d2228; --sub: #6b737d;
+    --accent: #2b6de0; --danger: #d6363b; --ok: #1f8f4e; --warn: #b7791f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #15181c; --card: #1d2126; --line: #2d333a; --text: #e8ebee; --sub: #9aa3ad; --accent: #5b8fef; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--sub); margin: 0 0 20px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .stat .k { color: var(--sub); font-size: 13px; }
+  .stat .v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; margin-top: 8px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--accent); }
+  .tools { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  input[type=search] { flex: 1; min-width: 200px; padding: 10px 12px; border: 1px solid var(--line);
+                       border-radius: 8px; background: var(--card); color: var(--text); font: inherit; }
+  button { padding: 10px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card);
+           color: var(--text); font: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.danger { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line);
+          border-radius: 10px; overflow: hidden; }
+  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); }
+  th { font-size: 13px; color: var(--sub); font-weight: 600; cursor: pointer; user-select: none; }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.name { font-weight: 600; word-break: break-all; }
+  td .meta { display: block; color: var(--sub); font-weight: 400; font-size: 12px; }
+  .empty { padding: 30px; text-align: center; color: var(--sub); }
+  .msg { margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; display: none; }
+  .msg.show { display: block; }
+  .msg.ok { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+  .msg.err { background: color-mix(in srgb, var(--danger) 14%, transparent); }
+  .msg.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); }
+  .foot { margin-top: 14px; color: var(--sub); font-size: 13px; }
+  @media (max-width: 640px) { .stats { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ollama 모델 정리</h1>
+  <p class="sub">필요 없는 모델을 골라 지워서 디스크 공간을 확보합니다. 지운 모델은 필요하면 <code>ollama pull</code> 로 다시 받을 수 있습니다.</p>
+
+  <div class="stats">
+    <div class="stat"><div class="k">디스크 여유 공간</div><div class="v" id="free">-</div><div class="bar"><i id="usedbar" style="width:0"></i></div></div>
+    <div class="stat"><div class="k">Ollama 모델</div><div class="v" id="count">-</div></div>
+    <div class="stat"><div class="k">모델 전체 용량</div><div class="v" id="total">-</div></div>
+  </div>
+
+  <p class="msg" id="msg"></p>
+
+  <div class="tools">
+    <input type="search" id="q" placeholder="모델 이름으로 검색 (예: llama, qwen, 7b)" autocomplete="off">
+    <button id="refresh">새로고침</button>
+    <button id="del" class="danger" disabled>선택한 모델 지우기</button>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:36px"><input type="checkbox" id="all" aria-label="보이는 모델 모두 선택"></th>
+        <th data-sort="name">이름</th>
+        <th data-sort="size" class="num">크기</th>
+        <th data-sort="modified" class="num">마지막 수정</th>
+      </tr>
+    </thead>
+    <tbody id="rows"><tr><td colspan="4" class="empty">불러오는 중...</td></tr></tbody>
+  </table>
+  <p class="foot" id="foot"></p>
+</main>
+
+<script>
+const TOKEN = '{{TOKEN}}';
+let models = [], sortKey = 'size', sortDesc = true;
+const $ = id => document.getElementById(id);
+
+function fmt(bytes) {
+  if (bytes == null) return '-';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0, v = bytes;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return (i >= 3 ? v.toFixed(1) : Math.round(v)) + ' ' + u[i];
+}
+function day(s) { if (!s) return '-'; const d = new Date(s); return isNaN(d) ? '-' : d.toLocaleDateString('ko-KR'); }
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function show(text, kind) { const m = $('msg'); m.textContent = text; m.className = 'msg show ' + kind; }
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'X-Token': TOKEN, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) throw new Error('요청 실패 (' + res.status + ')');
+  return res.json();
+}
+
+function visible() {
+  const q = $('q').value.trim().toLowerCase();
+  let list = models.filter(m => !q || m.name.toLowerCase().includes(q) || (m.family || '').toLowerCase().includes(q));
+  list.sort((a, b) => {
+    const x = a[sortKey], y = b[sortKey];
+    const c = typeof x === 'number' ? x - y : String(x || '').localeCompare(String(y || ''));
+    return sortDesc ? -c : c;
+  });
+  return list;
+}
+
+function render() {
+  const list = visible();
+  const rows = $('rows');
+  if (!models.length) {
+    rows.innerHTML = '<tr><td colspan="4" class="empty">설치된 Ollama 모델이 없습니다.</td></tr>';
+  } else if (!list.length) {
+    rows.innerHTML = '<tr><td colspan="4" class="empty">검색 결과가 없습니다.</td></tr>';
+  } else {
+    rows.innerHTML = list.map(m => `
+      <tr>
+        <td><input type="checkbox" class="pick" data-name="${esc(m.name)}" ${m.checked ? 'checked' : ''} aria-label="${esc(m.name)} 선택"></td>
+        <td class="name">${esc(m.name)}<span class="meta">${esc([m.family, m.params, m.quant].filter(Boolean).join(' · '))}</span></td>
+        <td class="num">${fmt(m.size)}</td>
+        <td class="num">${day(m.modified)}</td>
+      </tr>`).join('');
+  }
+  const picked = models.filter(m => m.checked);
+  const pickedSize = picked.reduce((s, m) => s + (m.size || 0), 0);
+  $('del').disabled = !picked.length;
+  $('del').textContent = picked.length ? `선택한 ${picked.length}개 지우기 (${fmt(pickedSize)})` : '선택한 모델 지우기';
+  $('all').checked = list.length > 0 && list.every(m => m.checked);
+}
+
+async function load() {
+  try {
+    const s = await api('/api/state');
+    const prev = new Set(models.filter(m => m.checked).map(m => m.name));
+    models = (s.models || []).map(m => ({ ...m, checked: prev.has(m.name) }));
+    $('count').textContent = s.ollama ? models.length + '개' : '-';
+    $('total').textContent = fmt(models.reduce((t, m) => t + (m.size || 0), 0));
+    if (s.disk) {
+      $('free').textContent = fmt(s.disk.free) + ' (' + s.disk.name + ')';
+      $('usedbar').style.width = Math.round((1 - s.disk.free / s.disk.total) * 100) + '%';
+    }
+    $('foot').textContent = s.modelsDir ? '모델 저장 위치: ' + s.modelsDir : '';
+    if (!s.ollama) show(s.error || 'Ollama 에 연결하지 못했습니다. Ollama 가 설치돼 있는지 확인하세요.', 'warn');
+    render();
+  } catch (e) {
+    show('정보를 불러오지 못했습니다: ' + e.message + ' (정리 프로그램 창이 닫혔다면 다시 실행하세요)', 'err');
+  }
+}
+
+$('q').addEventListener('input', render);
+$('refresh').addEventListener('click', () => { $('msg').className = 'msg'; load(); });
+$('all').addEventListener('change', e => { visible().forEach(m => m.checked = e.target.checked); render(); });
+$('rows').addEventListener('change', e => {
+  if (!e.target.classList.contains('pick')) return;
+  const m = models.find(x => x.name === e.target.dataset.name); if (m) m.checked = e.target.checked; render();
+});
+document.querySelectorAll('th[data-sort]').forEach(th => th.addEventListener('click', () => {
+  const k = th.dataset.sort; sortDesc = sortKey === k ? !sortDesc : k !== 'name'; sortKey = k; render();
+}));
+$('del').addEventListener('click', async () => {
+  const picked = models.filter(m => m.checked);
+  if (!picked.length) return;
+  const size = fmt(picked.reduce((s, m) => s + (m.size || 0), 0));
+  if (!confirm(`아래 ${picked.length}개 모델을 지웁니다 (${size}).\n\n` + picked.map(m => '· ' + m.name).join('\n') + '\n\n계속할까요?')) return;
+  $('del').disabled = true; $('del').textContent = '지우는 중...';
+  try {
+    const r = await api('/api/delete', { names: picked.map(m => m.name) });
+    const bad = (r.results || []).filter(x => !x.ok);
+    if (bad.length) show(`${r.results.length - bad.length}개 지움, ${bad.length}개 실패: ` + bad.map(x => x.name + ' (' + x.error + ')').join(', '), 'err');
+    else show(`${r.results.length}개 모델을 지웠습니다.`, 'ok');
+  } catch (e) { show('지우지 못했습니다: ' + e.message, 'err'); }
+  await load();
+});
+load();
+</script>
+</body>
+</html>
