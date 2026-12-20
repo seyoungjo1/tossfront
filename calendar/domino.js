@@ -229,6 +229,15 @@
     }
     var seen = {};
     events = events.filter(function (e) { if (seen[e.id + '\u0000' + e.title]) return false; seen[e.id + '\u0000' + e.title] = true; return true; });
+    // 같은 제목·같은 시간이 여러 문서로 들어오면(참석자마다 한 건 등) 하나로 합치고 사람만 모은다
+    var byKey = {};
+    events = events.filter(function (e) {
+      var k = e.title + '|' + e.start.getTime() + '|' + (e.end ? e.end.getTime() : '') + '|' + e.allDay;
+      var first = byKey[k];
+      if (!first) { byKey[k] = e; return true; }
+      (e.people || []).forEach(function (p) { if (first.people.indexOf(p) < 0) first.people.push(p); });
+      return false;
+    });
     events.sort(function (a, b) { return (a.start - b.start) || a.title.localeCompare(b.title); });
     return { events: events, columns: Object.keys(colNames), raw: d };
   }

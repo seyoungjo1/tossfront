@@ -486,8 +486,8 @@
     var ex = EVENTS.filter(function (e) { return e.cols && Object.keys(e.cols).length; })[0], sample = '';
     if (ex) sample = Object.keys(ex.cols).map(function (k) { return k + ' = ' + ex.cols[k].list.join(' | '); }).join('\n');
     openSheet('<h2>설정</h2><div class="form">' +
-      '<label>일정 데이터 주소 (JSON)</label><input id="fUrl" placeholder="https://….firebasedatabase.app/dswcal/CustomEventList.json" value="' + esc(S.url) + '">' +
-      '<div class="help">dswcal 이 저장한 CustomEventList.json 을 올린 주소입니다. Firebase Realtime Database 면 경로 끝에 .json 을 붙입니다. 비우면 예시 일정을 보여 줍니다.</div>' +
+      '<label>일정 데이터 주소 (JSON)</label><input id="fUrl" placeholder="https://….firebasedatabase.app/dswcal/calendar.json" value="' + esc(S.url) + '">' +
+      '<div class="help">PC 올리기 프로그램(upload-calendar.bat)이 올린 경로 끝에 .json 을 붙인 주소입니다. 그 옆 …Meta.json 이 있으면 1분마다 확인하고 바뀔 때만 받습니다. 비우면 예시 일정을 보여 줍니다.</div>' +
       '<label>화면</label><div class="row3">' + sel('fTheme', S.theme, [['light', '밝은 화면'], ['dark', '어두운 화면']]) +
       sel('fLayout', S.layout, [['auto', '방향 자동'], ['port', '세로'], ['land', '가로']]) +
       '<input id="fRef" type="number" min="1" max="120" value="' + esc(S.refreshMin) + '" title="새로 받기 간격(분)"></div>' +
