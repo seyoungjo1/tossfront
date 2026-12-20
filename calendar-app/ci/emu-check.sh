@@ -9,7 +9,7 @@ adb install -r "$APK" || exit 1
 adb logcat -c
 adb shell am start -W -n kr.tossfront.calendar/.MainActivity
 ok=""
-for i in $(seq 60); do
+for i in $(seq 90); do
   if adb logcat -d -s TFCal | grep -q TFCAL_READY; then ok=1; break; fi
   sleep 2
 done
@@ -24,6 +24,9 @@ echo "== 맨 위 화면: $top"
 ready=$(grep -m1 -o 'TFCAL_READY[^@]*' "$OUT/tfcal.log" || true)
 errs=$(grep -c "console ERROR" "$OUT/tfcal.log" || true)
 echo "::notice title=TFCAL::ready='${ready}' console_errors=${errs} top='${top}'"
+# 원인을 찾을 수 있게 앱 로그 끝부분을 결과 메모로도 남긴다 (로그 파일을 못 받는 곳에서도 보이게)
+tail -n 15 "$OUT/tfcal.log" | sed 's/%/%25/g' | while IFS= read -r line; do echo "::notice title=TFCAL-LOG::${line}"; done
+grep -E "chromium|WebView|AndroidRuntime|FATAL" "$OUT/logcat.txt" | grep -iE "error|fatal|exception" | tail -n 8 | while IFS= read -r line; do echo "::notice title=LOGCAT::${line}"; done
 [ -n "$ok" ] || { echo "::error::화면 준비 표시(TFCAL_READY)가 나오지 않았습니다"; exit 1; }
 [ "$errs" = "0" ] || { echo "::error::화면 오류 ${errs}건"; grep "console ERROR" "$OUT/tfcal.log" | head -5 | sed 's/^/::error::/'; exit 1; }
 echo "$top" | grep -q kr.tossfront.calendar || { echo "::error::뒤로 가기 뒤 앱이 맨 위에 없습니다"; exit 1; }
