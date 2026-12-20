@@ -1,5 +1,9 @@
 import json, os, sys
 # 가이드 생성기의 boot 고정값 줄 (설치 프로그램이 이 줄만 바꾼 사본을 만든다)
+def _guide_shape(b, args, out):   # 가이드 생성기처럼 boot 해석을 부르는 줄 (설치 프로그램이 이 앞에 정리 코드를 넣는다)
+    b.build_boot(args, out)
+
+
 STOCK = {
     'boot': '184d6285bc53ca1ff854d9b6722fa359cb1de04bb377ef020771f87afb110d51',
 }

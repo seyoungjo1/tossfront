@@ -538,11 +538,35 @@ accept_own_boot() {
         confirm_explicit '  위 내용을 이해했고 진행할까요?' || die '진행하지 않기로 하셨습니다. 기기에는 아무것도 쓰지 않았습니다.'
         printf '%s\n' "$sha" > "$OWN_BOOT_MARK"
     fi
-    # 생성기 사본: boot 고정값 한 줄만 바꾸고, 다른 줄이 하나도 바뀌지 않았는지 확인한다
-    local src="$AND/build_android15_ab326.py" dst="$AND/build_android15_ab326_ownboot.py" pin="184d6285bc53ca1ff854d9b6722fa359cb1de04bb377ef020771f87afb110d51"
-    [ "$(grep -c "'boot': '$pin'," "$src")" -eq 1 ] || die '가이드 생성기에서 boot 고정값 줄을 찾지 못했습니다.'
-    sed "s/'boot': '$pin',/'boot': '$sha',/" "$src" > "$dst"
-    [ "$(diff "$src" "$dst" | grep -c '^[<>]')" -eq 2 ] || { rm -f "$dst"; die '생성기 사본을 만들다 예상하지 못한 차이가 생겼습니다.'; }
+    # 생성기 사본: ① boot 고정값 한 줄을 이 기기 값으로, ② boot 를 해석하기 직전에 boot 머리말 글자 칸
+    # (name·cmdline·extra_cmdline)의 끝 표시(0) 뒤 쓰레기 값을 0 으로 지우는 몇 줄을 넣는다.
+    # 이 기기의 boot 머리말에는 끝 표시 뒤에 쓰레기 값이 있어 구글 unpack_bootimg 가 읽다가 멈춘다.
+    # U-Boot 는 끝 표시까지만 읽으므로 부팅에 영향이 없다. 원본 백업은 건드리지 않는다.
+    local src="$AND/build_android15_ab326.py" dst="$AND/build_android15_ab326_ownboot.py"
+    "$PY" - "$src" "$dst" "$sha" << 'PY' || die '가이드 생성기 사본을 만들지 못했습니다 (예상한 줄이 없음).'
+import sys
+src, dst, sha = sys.argv[1], sys.argv[2], sys.argv[3]
+text = open(src, encoding='utf-8').read()
+pin = "    'boot': '184d6285bc53ca1ff854d9b6722fa359cb1de04bb377ef020771f87afb110d51',\n"
+call = "    b.build_boot(args, out)\n"
+if text.count(pin) != 1 or text.count(call) != 1:
+    sys.exit(1)
+clean = (
+    "    # [설치 프로그램 추가] boot 머리말 글자 칸의 끝 표시(0) 뒤 쓰레기 값을 0 으로 (원본 백업은 그대로)\n"
+    "    _p = out / 'boot-stock.img'\n"
+    "    _h = bytearray(_p.read_bytes())\n"
+    "    _n = 0\n"
+    "    for _o, _l in ((48, 16), (64, 512), (608, 1024)):\n"
+    "        _i = bytes(_h[_o:_o + _l]).find(b'\\0')\n"
+    "        if _i >= 0:\n"
+    "            _n += sum(1 for _x in _h[_o + _i:_o + _l] if _x)\n"
+    "            _h[_o + _i:_o + _l] = bytes(_l - _i)\n"
+    "    _p.write_bytes(bytes(_h))\n"
+    "    print('boot 머리말 글자 칸 끝 뒤의 쓰레기 값', _n, '바이트를 0 으로 정리했습니다', flush=True)\n"
+)
+text = text.replace(pin, "    'boot': '%s',\n" % sha).replace(call, clean + call)
+open(dst, 'w', encoding='utf-8').write(text)
+PY
     BUILDER='build_android15_ab326_ownboot.py'
     ok "  boot 고정값만 이 기기 값으로 바꾼 생성기 사본을 씁니다 ($BUILDER)."
 }

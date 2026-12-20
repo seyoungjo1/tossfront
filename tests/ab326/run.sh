@@ -197,7 +197,7 @@ plug 'USB download gadget'
 go "$tmp/linux.sh" install 'ABC123\ny\ny\n' FAKE_INSPECT=4
 check "boot 일부만 다름: '계속' 입력 뒤 끝까지 진행" test "$CODE" = 0
 check "boot 일부만 다름: 사본 생성기(ownboot)로 이미지를 만들고 boot 고정값이 이 기기 값으로 바뀜" logged 'build_android noapk build_android15_ab326_ownboot.py abababab'
-check "boot 일부만 다름: 사본은 boot 한 줄만 원본과 다름" bash -c "[ \$(diff '$W/home/plf-tools/android/build_android15_ab326.py' '$W/home/plf-tools/android/build_android15_ab326_ownboot.py' | grep -c '^[<>]') -eq 2 ]"
+check "boot 일부만 다름: 사본은 boot 고정값 한 줄과 머리말 정리 11줄만 원본과 다름" bash -c "[ \$(diff '$W/home/plf-tools/android/build_android15_ab326.py' '$W/home/plf-tools/android/build_android15_ab326_ownboot.py' | grep -c '^[<>]') -eq 13 ]"
 check "boot 일부만 다름: 동의 기록을 남김" test -f "$W/home/own-boot-accepted"
 
 # 19. 같은 경우에 "계속" 대신 다른 답이면 이미지 만들기 전에 멈춤
