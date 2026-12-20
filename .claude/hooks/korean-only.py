@@ -32,6 +32,9 @@ def english_lines(text):
     text = re.sub(r'```.*?```', ' ', text, flags=re.S)
     text = re.sub(r'`[^`\n]*`', ' ', text)
     text = re.sub(r'https?://\S+', ' ', text)
+    # 화면 문구·오류 원문을 따옴표로 그대로 옮긴 부분은 검사하지 않는다
+    text = re.sub(r'"[^"\n]*"', ' ', text)
+    text = re.sub(r'“[^”\n]*”', ' ', text)
     found = []
     for line in text.splitlines():
         # 한글이 아닌 구간마다 영어 단어가 몇 개 이어지는지 센다
