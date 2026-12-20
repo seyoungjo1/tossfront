@@ -6,6 +6,6 @@ assert '--execute' in a
 if os.environ.get('FAKE_FAIL') == 'enter': sys.exit('Wrong mode')
 assert (dev / 'product').read_text().strip() == 'USB download gadget'
 out.mkdir(parents=True)
-(dev / 'product').write_text('PLF00 RAM backup\n')
+(dev / 'product').write_text('PLF00 RAM backup   \n')
 ev = [{'event': 'stock_loader'}, {'event': 'reader_ready_for_restore' if '--recovery-only' in a else 'reader_verified'}]
 (out / 'events.json').write_text(json.dumps(ev))

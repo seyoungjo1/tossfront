@@ -100,7 +100,10 @@ usb_state() {
         [ -f "$d/idVendor" ] || continue
         vid="$(cat "$d/idVendor" 2> /dev/null)"; pid="$(cat "$d/idProduct" 2> /dev/null)"
         case "$vid:$pid" in 2207:330c|18d1:d00d) ;; *) continue ;; esac
-        product="$(cat "$d/product" 2> /dev/null || true)"; serial="$(cat "$d/serial" 2> /dev/null || true)"
+        # 가이드 스크립트처럼 앞뒤 공백·NUL 을 떼고 비교한다. RAM reader 의 제품 문자열은 끝에 공백이 붙어 있다
+        # ("PLF00 RAM backup   ", build_ab326_ram_reader.py).
+        product="$(tr -d '\000\r' < "$d/product" 2> /dev/null | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+        serial="$(tr -d '\000\r' < "$d/serial" 2> /dev/null | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
         found=$((found + 1))
         LAST_USB="$vid:$pid product=\"$product\" serial=$serial bcdDevice=$(cat "$d/bcdDevice" 2> /dev/null || true)"
         if [ "$vid:$pid" = 18d1:d00d ]; then line="fastboot $serial"
