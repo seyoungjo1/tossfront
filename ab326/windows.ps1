@@ -83,8 +83,10 @@ function Test-WslReady {
 $drive = Get-PSDrive -Name $WorkDir.Substring(0, 1) -ErrorAction SilentlyContinue
 if ($drive -and $drive.Free) {
     $freeGb = [math]::Floor($drive.Free / 1GB)
-    Say "  $($WorkDir.Substring(0,2)) 드라이브 여유 공간: $freeGb GB (백업·이미지·Windows 보관용 사본까지 약 50 GB 권장)"
-    if ($freeGb -lt 35) { Stop-Installer "여유 공간이 부족합니다 (최소 35 GB 필요). 공간을 비운 뒤 다시 실행하세요." }
+    Say "  $($WorkDir.Substring(0,2)) 드라이브 여유 공간: $freeGb GB (처음부터 하면 약 35 GB, 백업을 마친 뒤에는 약 10 GB 필요)"
+    # 단계마다 필요한 공간은 WSL 안의 linux.sh 가 다시 확인한다. 여기서는 어떤 단계도 못 할 만큼 적을 때만 멈춘다.
+    if ($freeGb -lt 10) { Stop-Installer "여유 공간이 부족합니다 (최소 10 GB 필요). 공간을 비운 뒤 다시 실행하세요." }
+    if ($freeGb -lt 35) { Warn '여유 공간이 넉넉하지 않습니다. 백업을 아직 받지 않았다면 중간에 멈출 수 있습니다.' }
 }
 
 Title '1단계: WSL2 준비'

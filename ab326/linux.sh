@@ -513,7 +513,7 @@ step_build() {
     local out="$AND/out/android15-ab326"
     # 가이드 8-3: 실패한 출력 디렉터리 사용 금지 → 옆으로 치운다
     [ -e "$out" ] && mv "$out" "$out.failed-$(date +%Y%m%d-%H%M%S)"
-    need_space 15 '설치 이미지'
+    need_space 10 '설치 이미지'
     local backup_sha
     backup_sha="$(cut -d' ' -f1 "$DEB/stock/emmc.sha256")"
     say '  가이드 기본 구성과 다른 점: Google 백업 복원 앱(9-2절)은 넣지 않습니다. 이 앱은 Android 15 가 설치된 기기에서만 꺼낼 수 있습니다.'
