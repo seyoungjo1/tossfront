@@ -28,7 +28,7 @@ svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2
 #stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: grid; gap: 14px; padding: 26px 26px 12px; }
 body.port #stage { width: 800px; height: 1280px;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto auto minmax(0, 1fr) 530px auto;
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
   grid-template-areas: "hd" "hero" "away" "agenda" "month" "ft"; }
 body.land #stage { width: 1280px; height: 800px; column-gap: 18px;
   grid-template-columns: 468px minmax(0, 1fr);
@@ -185,3 +185,30 @@ pre.cols { font-size: 13px; background: var(--bg); border-radius: 12px; padding:
 /* 밤에는 화면을 어둡게 (번인·눈부심) */
 .dim { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 2s; z-index: 5; }
 body.night .dim { opacity: .5; }
+
+/* ── 세로 화면 다듬기: 벽·카운터에서 한눈에 읽히게 글자를 키우고, 오늘 일정은 내용만큼, 달력이 나머지를 쓴다 ── */
+body.port .hd-date { font-size: 38px; }
+body.port .hd-sub { font-size: 19px; }
+body.port .clock { font-size: 52px; }
+body.port .hero { padding: 24px 26px 24px 28px; }
+body.port .hero .chip { font-size: 17px; }
+body.port .hero .ti { font-size: 33px; }
+body.port .hero .mt { font-size: 19px; }
+body.port .away .p { font-size: 18px; }
+body.port .agenda { max-height: 400px; }
+body.port #upHead, body.port #upList { display: none; }   /* 세로: 아래 달력이 다가오는 일정을 대신한다 */
+body.port #todayList { flex: 0 1 auto; }
+body.port .row .tm { font-size: 19px; }
+body.port .row .ti { font-size: 21px; }
+body.port .row .mt { font-size: 16px; }
+body.port .rows.up .row .ti { font-size: 18px; }
+body.port .rows.up .row .tm { font-size: 16px; }
+body.port .dow { font-size: 15px; }
+body.port .dc .n { font-size: 17px; min-width: 30px; height: 30px; border-radius: 15px; }
+body.port .eb { height: 22px; line-height: 22px; font-size: 13.5px; border-radius: 6px; }
+body.port .eb.timed::before { top: 8px; }
+body.port .more { font-size: 13px; line-height: 22px; }
+.dc .mm { font-size: 12px; font-weight: 700; color: var(--blue); margin-left: 3px; vertical-align: 2px; }
+.m-nav .pill[hidden] { display: none; }
+html.app .dim { display: none; }               /* 앱에서는 화면 밝기 자체를 낮춘다 */
+.form .btns button { min-width: 0; padding: 0 8px; }

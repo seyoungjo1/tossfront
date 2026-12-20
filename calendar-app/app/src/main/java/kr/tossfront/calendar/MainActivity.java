@@ -1,0 +1,229 @@
+package kr.tossfront.calendar;
+
+import android.app.Activity;
+import android.app.role.RoleManager;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.ResolveInfo;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.util.Log;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.content.pm.ApplicationInfo;
+import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * 토스 프론트 일정판 — 앱에 넣은 calendar/ 화면을 전체 화면 WebView 로 띄운다.
+ *  · 화면은 https://appassets.androidplatform.net/assets/calendar/ 주소로 연다 (https 라 Firebase 받기·localStorage 가 웹과 같다)
+ *  · 앱이 떠 있는 동안 화면이 꺼지지 않는다 (FLAG_KEEP_SCREEN_ON)
+ *  · 홈 앱으로 지정할 수 있다 → 전원을 켜면 바로 뜬다. 뒤로 가기로는 나가지 않는다.
+ *  · 화면 쪽(app.js)에서 TFApp.setBrightness 로 밤 밝기를 낮춘다
+ */
+public class MainActivity extends Activity {
+    private static final String TAG = "TFCal";
+    private static final String HOST = "appassets.androidplatform.net";
+    private static final String START = "https://" + HOST + "/assets/calendar/index.html";
+    private WebView web;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
+        else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+        buildWeb();
+        if (state != null) web.restoreState(state); else web.loadUrl(START);
+    }
+
+    private void buildWeb() {
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
+        web = new WebView(this);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setTextZoom(100);                                  // 기기 글자 크기 설정에 화면이 흐트러지지 않게
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);           // 앱 파일은 앱 안에서, 일정은 늘 새로
+        web.setBackgroundColor(0xFFF2F4F6);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.addJavascriptInterface(new Bridge(), "TFApp");
+        web.setWebChromeClient(new WebChromeClient() {      // 화면 쪽 오류를 logcat 에 남긴다 (adb logcat -s TFCal)
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage m) {
+                Log.i(TAG, "console " + m.messageLevel() + " " + m.message() + " @" + m.sourceId() + ":" + m.lineNumber());
+                return true;
+            }
+        });
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                Uri u = req.getUrl();
+                if (!HOST.equals(u.getHost())) return null;
+                String path = u.getPath() == null ? "" : u.getPath();
+                if (!path.startsWith("/assets/")) return notFound();
+                String asset = path.substring("/assets/".length());
+                try {
+                    InputStream in = getAssets().open(asset);
+                    String mime = mime(asset);
+                    WebResourceResponse r = new WebResourceResponse(mime, mime.startsWith("text/") || mime.contains("javascript") || mime.contains("json") ? "utf-8" : null, in);
+                    Map<String, String> h = new HashMap<>();
+                    h.put("Cache-Control", "no-store");
+                    h.put("Access-Control-Allow-Origin", "*");
+                    r.setResponseHeaders(h);
+                    return r;
+                } catch (IOException e) {
+                    return notFound();
+                }
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                return !HOST.equals(req.getUrl().getHost());     // 다른 곳으로는 이동하지 않는다 (키오스크)
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                Log.w(TAG, "WebView 렌더러가 죽어 다시 만듭니다");  // 오래 켜 둔 화면이 멈추지 않게
+                ((android.view.ViewGroup) view.getParent()).removeView(view);
+                view.destroy();
+                buildWeb();
+                web.loadUrl(START);
+                return true;
+            }
+        });
+        setContentView(web);
+        hideBars();
+    }
+
+    private static WebResourceResponse notFound() {
+        WebResourceResponse r = new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+        r.setStatusCodeAndReasonPhrase(404, "Not Found");
+        return r;
+    }
+
+    private static String mime(String p) {
+        String l = p.toLowerCase();
+        if (l.endsWith(".html")) return "text/html";
+        if (l.endsWith(".css")) return "text/css";
+        if (l.endsWith(".js")) return "application/javascript";
+        if (l.endsWith(".json") || l.endsWith(".webmanifest")) return "application/json";
+        if (l.endsWith(".png")) return "image/png";
+        if (l.endsWith(".svg")) return "image/svg+xml";
+        if (l.endsWith(".woff2")) return "font/woff2";
+        return "application/octet-stream";
+    }
+
+    @SuppressWarnings("deprecation")
+    private void hideBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        }
+    }
+
+    @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) hideBars(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); web.resumeTimers(); hideBars(); }
+    @Override protected void onPause() { web.onPause(); super.onPause(); }
+    @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
+    @Override protected void onDestroy() { if (web != null) web.destroy(); super.onDestroy(); }
+
+    /** 뒤로 가기: 열린 창을 닫거나 오늘로 돌아갈 뿐, 앱을 나가지는 않는다 */
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        web.evaluateJavascript("window.TFCal && TFCal.back && TFCal.back()", null);
+    }
+
+    private boolean isDefaultHome() {
+        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        ResolveInfo r = getPackageManager().resolveActivity(i, 0);
+        return r != null && r.activityInfo != null && getPackageName().equals(r.activityInfo.packageName);
+    }
+
+    private void start(Intent i) {
+        try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        catch (ActivityNotFoundException | SecurityException e) {
+            try { startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { }
+        }
+    }
+
+    /** 화면(app.js)에서 부르는 것 — window.TFApp */
+    private class Bridge {
+        @JavascriptInterface
+        public String info() {
+            JSONObject o = new JSONObject();
+            try {
+                PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
+                o.put("version", p.versionName);
+                o.put("isHome", isDefaultHome());
+                o.put("overlay", Settings.canDrawOverlays(MainActivity.this));
+                o.put("android", Build.VERSION.RELEASE);
+            } catch (Exception ignored) { }
+            return o.toString();
+        }
+
+        /** 0~1, 음수면 기기 설정 밝기로 */
+        @JavascriptInterface
+        public void setBrightness(final float v) {
+            runOnUiThread(() -> {
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.screenBrightness = v < 0 ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE : Math.max(0.01f, Math.min(1f, v));
+                getWindow().setAttributes(lp);
+            });
+        }
+
+        @JavascriptInterface
+        public void openHomeSettings() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    RoleManager rm = getSystemService(RoleManager.class);
+                    if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+                        try { startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 1); return; } catch (Exception ignored) { }
+                    }
+                }
+                start(new Intent(Settings.ACTION_HOME_SETTINGS));
+            });
+        }
+
+        @JavascriptInterface
+        public void openOverlaySettings() {
+            runOnUiThread(() -> start(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
+        }
+
+        @JavascriptInterface
+        public void openSettings() {
+            runOnUiThread(() -> start(new Intent(Settings.ACTION_SETTINGS)));
+        }
+    }
+}

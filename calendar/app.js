@@ -7,6 +7,8 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var KEY_SET = 'tfcal.settings', KEY_CACHE = 'tfcal.cache';
+  var APP = window.TFApp || null;                     // APK 안에서 열렸으면 안드로이드 쪽 기능(밝기·설정 화면)을 쓴다
+  if (APP) document.documentElement.classList.add('app');
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
   var AWAY_CATS = { '휴가': 1, '출장': 1, '교육': 1 };
   var DEFAULTS = {
@@ -97,7 +99,13 @@
     var now = new Date();
     $('time').textContent = hm(now);
     var h = now.getHours(), f = +S.dimFrom, t = +S.dimTo;
-    document.body.classList.toggle('night', f !== t && (f < t ? h >= f && h < t : h >= f || h < t));
+    var night = f !== t && (f < t ? h >= f && h < t : h >= f || h < t);
+    if (night !== document.body.classList.contains('night')) {
+      document.body.classList.toggle('night', night);
+      if (APP && APP.setBrightness) { try { APP.setBrightness(night ? 0.04 : -1); } catch (e) { /* 무시 */ } }
+    }
+    // 하루 한 번 새벽 4시에 새로 불러온다 (오래 켜 둔 화면의 메모리 정리 · 앱 파일 갱신)
+    if (h === 4 && now.getMinutes() === 0 && performance.now() > 3600000 && $('sheet').hidden) { location.reload(); return; }
     if (ymd(now) !== lastDay) {
       lastDay = ymd(now); viewMonth = new Date(now.getFullYear(), now.getMonth(), 1); selDay = dayStart(now); render();
     } else if (now.getMinutes() !== lastMin) { renderHero(); renderToday(); }
@@ -114,8 +122,22 @@
   }
 
   // ── 일정 받기 ──
+  // 올리기 프로그램(uploader/upload-calendar.bat)이 <경로>Meta.json 에 {hash, updatedAt, checkedAt} 을 함께 올리면
+  // 1분마다 그 작은 것(몇십 바이트)만 보고, hash 가 바뀌었을 때만 큰 데이터를 받는다.
+  // Meta 가 없으면 설정한 간격(기본 5분)마다 통째로 받는다. 받기에 실패하면 마지막으로 받은 것을 계속 보여 준다.
   var EVENTS = [], COLUMNS = [], lastOk = 0, lastErr = '', usingSample = false;
-  function applyData(data) { var r = window.Domino.normalize(data, S.map); EVENTS = r.events; COLUMNS = r.columns; }
+  var dataHash = '', srcUpdated = 0, srcChecked = 0, metaMode = null, metaTried = 0, lastFull = 0, pollT = 0;
+  function metaUrl(u) { return /\.json(\?|$)/.test(u) ? u.replace(/\.json(\?|$)/, 'Meta.json$1') : ''; }
+  function bust(u) { return u + (u.indexOf('?') >= 0 ? '&' : '?') + '_t=' + Date.now(); }
+  function applyData(text) {
+    var obj = text;
+    try { obj = JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch (e) { /* 글자 그대로 넘긴다 */ }
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+      if (obj.hash) dataHash = String(obj.hash);
+      if (obj.updatedAt) srcUpdated = +obj.updatedAt;
+    }
+    var r = window.Domino.normalize(obj, S.map); EVENTS = r.events; COLUMNS = r.columns;
+  }
   function loadCache() {
     try {
       var c = JSON.parse(localStorage.getItem(KEY_CACHE) || 'null');
@@ -123,22 +145,51 @@
     } catch (e) { /* 캐시가 깨졌으면 무시 */ }
     return false;
   }
-  function refresh() {
+  function fetchFull() {
     usingSample = !S.url;
-    var url = S.url || 'sample/CustomEventList.json';
-    if (S.url) url += (url.indexOf('?') >= 0 ? '&' : '?') + '_t=' + Date.now();
+    var url = S.url ? bust(S.url) : 'sample/CustomEventList.json';
     return fetch(url, { cache: 'no-store' }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.text();
     }).then(function (text) {
       if (!text || text === 'null') throw new Error('그 주소에 데이터가 없습니다');
-      applyData(text); lastOk = Date.now(); lastErr = '';
+      applyData(text); lastOk = lastFull = Date.now(); lastErr = '';
       if (S.url) { try { localStorage.setItem(KEY_CACHE, JSON.stringify({ url: S.url, at: lastOk, text: text })); } catch (e) { /* 용량 초과 */ } }
     }).catch(function (e) {
       lastErr = e && e.message ? e.message : String(e);
       if (!EVENTS.length) loadCache();
-    }).then(render);
+    }).then(function () {
+      render();
+      if (!fetchFull.said) { fetchFull.said = 1; console.log('TFCAL_READY events=' + EVENTS.length + ' app=' + !!APP + ' layout=' + (document.body.classList.contains('port') ? 'port' : 'land') + (lastErr ? ' err=' + lastErr : '')); }
+    });
   }
+  /* Meta 를 보고 필요할 때만 큰 데이터를 받는다. 돌려주는 값: Meta 를 쓸 수 있으면 true */
+  function checkMeta() {
+    var mu = metaUrl(S.url);
+    metaTried = Date.now();
+    if (!mu) return Promise.resolve(false);
+    return fetch(bust(mu), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (m) {
+      if (!m || !m.hash) { metaMode = false; return false; }
+      metaMode = true; srcChecked = +m.checkedAt || srcChecked;
+      if (String(m.hash) !== dataHash || Date.now() - lastFull > 3600000) return fetchFull().then(function () { return true; });
+      lastOk = Date.now(); lastErr = ''; status();
+      return true;
+    }).catch(function (e) {
+      lastErr = e && e.message ? e.message : String(e); status();
+      return metaMode === true;                         // 이미 Meta 를 쓰던 중이면 다음 분에 다시
+    });
+  }
+  function poll() {
+    clearTimeout(pollT);
+    var p;
+    if (!S.url) p = fetchFull();
+    else if (metaMode === false && Date.now() - metaTried < 3600000) p = fetchFull();   // Meta 가 없던 주소도 1시간마다 다시 확인
+    else p = checkMeta().then(function (ok) { if (!ok) return fetchFull(); });
+    p.then(function () {
+      pollT = setTimeout(poll, (metaMode ? 1 : Math.max(1, +S.refreshMin || 5)) * 60000);
+    });
+  }
+  function refresh() { metaMode = null; dataHash = ''; poll(); }
   function agoText(at) {
     var m = Math.round((Date.now() - at) / 60000);
     if (m < 1) return '방금';
@@ -148,13 +199,22 @@
   }
   function status() {
     var el = $('status');
-    if (usingSample) el.innerHTML = '<span class="warn">예시 일정입니다 · [설정]에서 일정 주소를 넣어 주세요</span>';
-    else if (lastErr) el.innerHTML = '<span class="warn">받기 실패 (' + esc(lastErr) + ')' + (lastOk ? ' · ' + agoText(lastOk) + ' 받은 일정 표시 중' : '') + '</span>';
-    else el.textContent = lastOk ? '일정 ' + EVENTS.length + '건 · ' + agoText(lastOk) + ' 갱신' : '불러오는 중…';
+    if (usingSample) { el.innerHTML = '<span class="warn">예시 일정입니다 · [설정]에서 일정 주소를 넣어 주세요</span>'; return; }
+    var parts = [];
+    if (lastErr) parts.push('<span class="warn">받기 실패 (' + esc(lastErr) + ')' + (lastOk ? ' · ' + agoText(lastOk) + ' 받은 일정 표시 중' : '') + '</span>');
+    else if (lastOk) parts.push('일정 ' + EVENTS.length + '건');
+    var src = srcChecked || srcUpdated;
+    if (src) {
+      var old = Date.now() - src > 26 * 3600000;          // 밤·주말에는 PC 가 꺼져 있으니 하루 넘게 없을 때만 알린다
+      parts.push((old ? '<span class="warn">' : '') + 'PC 확인 ' + esc(agoText(src)) + (old ? ' — PC 올리기가 멈췄을 수 있습니다</span>' : ''));
+    }
+    if (!lastErr && lastOk) parts.push(metaMode ? '1분마다 확인' : (S.refreshMin || 5) + '분마다 받음');
+    el.innerHTML = parts.join(' · ') || '불러오는 중…';
   }
 
   // ── 그리기 ──
   var viewMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1), selDay = dayStart(new Date());
+  var rolling = true;                                  // 기본: 이번 주부터 5주. ‹ › 를 누르면 달 단위로 본다
   function render() { renderHead(); renderHero(); renderAway(); renderToday(); renderUpcoming(); renderMonth(); status(); }
 
   /* 지금 진행 중이거나 다음에 올 일정 하나를 크게 */
@@ -261,11 +321,19 @@
 
   /* 월 달력: 주마다 일정 막대를 줄(lane)에 쌓고, 칸이 모자라면 '+N' 으로 접는다 */
   function renderMonth() {
-    var y = viewMonth.getFullYear(), m = viewMonth.getMonth(), today = new Date();
-    $('mMonth').textContent = (m + 1) + '월'; $('mYear').textContent = y;
+    var y = viewMonth.getFullYear(), m = viewMonth.getMonth(), today = new Date(), start, weeks;
     $('legend').innerHTML = (window.Domino.CATS || []).map(function (c) { return '<span style="--c:' + c.c + '"><i></i>' + c.k + '</span>'; }).join('');
-    var first = new Date(y, m, 1), start = addDays(first, -first.getDay());
-    var weeks = Math.ceil((first.getDay() + new Date(y, m + 1, 0).getDate()) / 7);
+    if (rolling) {
+      start = addDays(dayStart(today), -today.getDay()); weeks = document.body.classList.contains('port') ? 4 : 5;
+      var last = addDays(start, weeks * 7 - 1); m = -1;
+      $('mMonth').textContent = (start.getMonth() + 1) + '월' + (last.getMonth() !== start.getMonth() ? ' – ' + (last.getMonth() + 1) + '월' : '');
+      $('mYear').textContent = '이번 주부터';
+    } else {
+      var first = new Date(y, m, 1); start = addDays(first, -first.getDay());
+      weeks = Math.ceil((first.getDay() + new Date(y, m + 1, 0).getDate()) / 7);
+      $('mMonth').textContent = (m + 1) + '월'; $('mYear').textContent = y;
+    }
+    $('goToday').hidden = rolling;
     var grid = $('grid'); grid.innerHTML = '';
     grid.style.gridTemplateRows = 'repeat(' + weeks + ', minmax(0, 1fr))';
     for (var w = 0; w < weeks; w++) {
@@ -274,9 +342,10 @@
       for (var i = 0; i < 7; i++) {
         var d = addDays(ws, i), hol = holiday(d), c = document.createElement('div');
         c.setAttribute('role', 'button');
-        c.className = 'dc' + (d.getMonth() !== m ? ' out' : '') + (i === 0 ? ' sun' : i === 6 ? ' sat' : '') + (hol ? ' hol' : '') +
+        c.className = 'dc' + (m >= 0 && d.getMonth() !== m ? ' out' : '') + (i === 0 ? ' sun' : i === 6 ? ' sat' : '') + (hol ? ' hol' : '') +
           (sameDay(d, today) ? ' today' : '') + (sameDay(d, selDay) ? ' sel' : '');
-        c.innerHTML = '<span class="n">' + d.getDate() + '</span>' + (hol ? '<span class="hn">' + esc(hol) + '</span>' : '');
+        c.innerHTML = '<span class="n">' + d.getDate() + '</span>' + (rolling && d.getDate() === 1 ? '<span class="mm">' + (d.getMonth() + 1) + '월</span>' : '') +
+          (hol ? '<span class="hn">' + esc(hol) + '</span>' : '');
         c.addEventListener('click', openDay.bind(null, d));
         wk.appendChild(c);
       }
@@ -304,7 +373,7 @@
       }
     });
     var land = document.body.classList.contains('land');
-    var TOP = 34, LH = land ? 24 : 23, max = Math.max(1, Math.floor((wk.clientHeight - TOP - 2) / LH));
+    var TOP = land ? 34 : 38, LH = land ? 24 : 25, max = Math.max(1, Math.floor((wk.clientHeight - TOP - 2) / LH));
     var used = [0, 0, 0, 0, 0, 0, 0];
     segs.forEach(function (s) { for (var c = s.a; c <= s.b; c++) used[c] = Math.max(used[c], s.lane + 1); });
     var hidden = [0, 0, 0, 0, 0, 0, 0];
@@ -327,11 +396,15 @@
       wk.appendChild(mEl);
     });
   }
-  function go(n) { viewMonth = new Date(viewMonth.getFullYear(), viewMonth.getMonth() + n, 1); renderMonth(); touched(); }
+  function go(n) {
+    if (rolling) { var t = new Date(); rolling = false; viewMonth = new Date(t.getFullYear(), t.getMonth() + (n > 0 ? 1 : 0), 1); }
+    else viewMonth = new Date(viewMonth.getFullYear(), viewMonth.getMonth() + n, 1);
+    renderMonth(); touched();
+  }
   $('prevM').addEventListener('click', function () { go(-1); });
   $('nextM').addEventListener('click', function () { go(1); });
   $('goToday').addEventListener('click', goToday);
-  function goToday() { var t = new Date(); viewMonth = new Date(t.getFullYear(), t.getMonth(), 1); selDay = dayStart(t); renderMonth(); }
+  function goToday() { var t = new Date(); rolling = true; viewMonth = new Date(t.getFullYear(), t.getMonth(), 1); selDay = dayStart(t); renderMonth(); }
   var idleT = 0;                                       // 다른 달을 보다 손을 떼면 3분 뒤 오늘로 돌아온다
   function touched() { clearTimeout(idleT); idleT = setTimeout(function () { closeSheet(); goToday(); }, 180000); }
   document.addEventListener('pointerdown', touched, true);
@@ -425,7 +498,9 @@
       '<label>칸 지정 (제목 · 시작 · 끝) — 보통은 자동</label><div class="row3">' + sel('fTitle', S.map.title, colPairs) + sel('fStart', S.map.start, colPairs) + sel('fEnd', S.map.end, colPairs) + '</div>' +
       '<div style="margin-top:8px">' + sel('fLoc', S.map.location, [['', '장소 칸: 자동']].concat(colPairs.slice(1))) + '</div>' +
       (sample ? '<div class="help">받은 데이터의 첫 일정 칸:</div><pre class="cols">' + esc(sample) + '</pre>' : '') +
+      appSection() +
       '<div class="btns"><button id="fReset">처음 값으로</button><button class="primary" id="fSave">저장</button></div></div>');
+    bindAppSection();
     $('fSave').addEventListener('click', function () {
       var num = function (id, def) { var v = parseFloat($(id).value); return isFinite(v) ? v : def; };
       S = Object.assign({}, S, {
@@ -435,12 +510,29 @@
         place: $('fPlace').value.trim() || DEFAULTS.place, lat: num('fLat', DEFAULTS.lat), lon: num('fLon', DEFAULTS.lon),
         dimFrom: num('fDimFrom', 22) | 0, dimTo: num('fDimTo', 6) | 0,
       });
-      saveSettings(S); closeSheet(); applyTheme(); fit(); EVENTS = []; schedule(); weather(true); refresh();
+      saveSettings(S); closeSheet(); applyTheme(); fit(); EVENTS = []; weather(true); refresh();
     });
     $('fReset').addEventListener('click', function () {
       if (!confirm('설정을 처음 값으로 되돌릴까요?')) return;
       localStorage.removeItem(KEY_SET); localStorage.removeItem(KEY_CACHE); location.reload();
     });
+  }
+  function appInfo() { try { return JSON.parse(APP.info()); } catch (e) { return {}; } }
+  function appSection() {
+    if (!APP) return '<label>화면 켜짐 유지</label><div class="help">브라우저에서는 화면 꺼짐 방지를 요청만 합니다 (' +
+      ('wakeLock' in navigator ? '지원됨' : '이 브라우저는 지원 안 함') + '). 늘 켜 두려면 APK 로 설치하세요.</div>';
+    var i = appInfo();
+    return '<label>앱 (버전 ' + esc(i.version || '?') + ')</label>' +
+      '<div class="help">켤 때 자동 시작: ' + (i.isHome ? '홈 앱으로 지정됨 ✓' : '홈 앱으로 지정하면 전원을 켜면 바로 이 화면이 뜹니다') +
+      (i.isHome ? '' : ' · 다른 앱 위에 표시: ' + (i.overlay ? '허용됨 ✓ (켤 때 자동으로 띄웁니다)' : '허용 안 됨')) +
+      '<br>화면은 앱이 켜 있는 동안 꺼지지 않습니다.</div>' +
+      '<div class="btns"><button id="aHome">홈 앱으로 지정</button><button id="aOverlay">다른 앱 위 표시</button><button id="aSys">안드로이드 설정</button></div>';
+  }
+  function bindAppSection() {
+    if (!APP) return;
+    $('aHome').addEventListener('click', function () { APP.openHomeSettings(); });
+    $('aOverlay').addEventListener('click', function () { APP.openOverlaySettings(); });
+    $('aSys').addEventListener('click', function () { APP.openSettings(); });
   }
   $('openSettings').addEventListener('click', openSettings);
   (function () {                                       // 설정 단추를 못 찾을 때: 시계를 3초 누르고 있으면 열린다
@@ -499,21 +591,22 @@
     if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
     navigator.wakeLock.request('screen').catch(function () { /* 권한 없음 — 기기 설정으로 */ });
   }
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { wake(); refresh(); } });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { wake(); poll(); } });
 
   // ── 시작 ──
-  var refTimer = 0;
-  function schedule() {
-    clearInterval(refTimer);
-    refTimer = setInterval(function () { refresh(); weather(false); }, Math.max(1, +S.refreshMin || 5) * 60000);
-  }
+  function schedule() { /* 일정은 poll() 이 스스로 다음 차례를 잡는다 */ }
+  setInterval(function () { weather(false); }, 10 * 60000);
   applyTheme(); fit();
   if (S.url) loadCache();
   tick(); setInterval(tick, 1000);
   (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(function () { renderMonth(); });
-  refresh(); weather(true); schedule(); wake();
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  poll(); weather(true); wake();
+  addEventListener('online', function () { poll(); weather(true); });
+  if (!APP && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(function () { /* 무시 */ });
   }
-  window.TFCal = { reload: refresh, events: function () { return EVENTS; }, openEvent: openEvent, openDay: openDay, openSettings: openSettings };
+  window.TFCal = {
+    reload: refresh, events: function () { return EVENTS; }, openEvent: openEvent, openDay: openDay, openSettings: openSettings,
+    back: function () { if (!$('sheet').hidden) { closeSheet(); return true; } if (!rolling) { goToday(); return true; } return false; },
+  };
 })();

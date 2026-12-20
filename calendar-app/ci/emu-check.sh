@@ -1,0 +1,30 @@
+#!/bin/bash
+# 에뮬레이터에서 일정판 APK 를 띄워 본다: 설치 → 실행 → 화면 준비(TFCAL_READY) · 화면 오류 없음 · 뒤로 가기로 안 나감 · 화면 찍기
+set -u
+APK="$1"; OUT="$2"; mkdir -p "$OUT"
+adb wait-for-device
+adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0
+adb shell 'setprop persist.sys.timezone Asia/Seoul' || true
+adb install -r "$APK" || exit 1
+adb logcat -c
+adb shell am start -W -n kr.tossfront.calendar/.MainActivity
+ok=""
+for i in $(seq 60); do
+  if adb logcat -d -s TFCal | grep -q TFCAL_READY; then ok=1; break; fi
+  sleep 2
+done
+sleep 4
+adb exec-out screencap -p > "$OUT/screen.png"
+adb shell input keyevent KEYCODE_BACK; sleep 2
+top=$(adb shell dumpsys activity activities | grep -m1 -E "mResumedActivity|topResumedActivity" || true)
+adb logcat -d -s TFCal > "$OUT/tfcal.log"
+adb logcat -d > "$OUT/logcat.txt"
+echo "== TFCal 로그"; cat "$OUT/tfcal.log"
+echo "== 맨 위 화면: $top"
+ready=$(grep -m1 -o 'TFCAL_READY[^@]*' "$OUT/tfcal.log" || true)
+errs=$(grep -c "console ERROR" "$OUT/tfcal.log" || true)
+echo "::notice title=TFCAL::ready='${ready}' console_errors=${errs} top='${top}'"
+[ -n "$ok" ] || { echo "::error::화면 준비 표시(TFCAL_READY)가 나오지 않았습니다"; exit 1; }
+[ "$errs" = "0" ] || { echo "::error::화면 오류 ${errs}건"; grep "console ERROR" "$OUT/tfcal.log" | head -5 | sed 's/^/::error::/'; exit 1; }
+echo "$top" | grep -q kr.tossfront.calendar || { echo "::error::뒤로 가기 뒤 앱이 맨 위에 없습니다"; exit 1; }
+echo "모두 통과"
