@@ -28,6 +28,10 @@ final class SpReader implements Runnable {
 
     private static final int POLL = 0x02, ACTIVE = 0x03, POWER_ON = 0x04, POWER_OFF = 0x07, STATUS = 0x0A;
     private static final String RF = "SCCL0";
+    /** Card-type values to try for 03/04 (Sunmi: MAG 1, IC 2, NFC 4, MIFARE 8, PSAM 16, FELICA 64, MIFARE_PLUS 128, DESFIRE 256). */
+    private static final int[] TYPES = {4, 8, 12, 2, 1, 16, 64, 128, 256, 0};
+    /** The type value / command that returned a card number last time (kept for this app run). */
+    private static volatile int goodType = -1, goodCmd = ACTIVE;
 
     private final String path;
     private final Callback cb;
@@ -95,11 +99,11 @@ final class SpReader implements Runnable {
                 sleep(250);
                 continue;
             }
-            boolean now = !sig.equals(base);
+            int pc = code(lastPoll);
+            boolean now = pc != Integer.MIN_VALUE ? pc >= 0 : !sig.equals(base);   // poll 0 = card on the reader, -12001 = none
             if (now && !present) {
                 present = true;
-                byte[] id = identify();
-                if (id == null) { base = sig; present = false; } // not a card after all: this is the new "no card"
+                identify();                                  // once per tap: lift the card and tap again to retry
             } else if (!now) {
                 present = false;
             }
@@ -124,16 +128,27 @@ final class SpReader implements Runnable {
             byte[] data = extra(r);
             if (code(r) >= 0 && data.length >= 4) { best = data; cb.trace("번호: 찾기/상태 대답에서 " + data.length + "바이트"); break; }
         }
-        // 2) otherwise ask the card: activate (03), power on (04)
+        // 2) otherwise ask the card: activate (03) / power on (04) with a card-type value.
+        //    0 gave -12520 on the device; Sunmi card types are bits (NFC 4, MIFARE 8, IC 2, MAG 1, ...).
         if (best == null) {
-            for (int c : new int[]{ACTIVE, POWER_ON}) {
-                byte[] r = c == ACTIVE ? cmd(ACTIVE, 0) : cmd(POWER_ON, 0, 256);
-                cb.trace((c == ACTIVE ? "활성화(03)" : "켜기(04)") + " → " + (r == null ? "대답 없음" : "결과=" + code(r) + " · " + SpProbe.hex(r, 24)));
-                if (r == null || code(r) < 0) continue;
-                answered = true;
-                byte[] data = extra(r);
-                if (data.length >= 4) { best = data; break; }
+            StringBuilder t03 = new StringBuilder("활성화(03) 종류→결과:"), t04 = new StringBuilder("켜기(04) 종류→결과:");
+            int[] order = TYPES.clone();
+            if (goodType >= 0) { order = new int[TYPES.length + 1]; order[0] = goodType; System.arraycopy(TYPES, 0, order, 1, TYPES.length); }
+            outer:
+            for (int t : order) {
+                for (int c : new int[]{ACTIVE, POWER_ON}) {
+                    if (goodType >= 0 && t == goodType && c != goodCmd) continue;
+                    byte[] r = c == ACTIVE ? cmd(ACTIVE, t) : cmd(POWER_ON, t, 256);
+                    int rc = code(r);
+                    (c == ACTIVE ? t03 : t04).append(' ').append(t).append('→').append(r == null ? "없음" : String.valueOf(rc));
+                    if (r == null || rc < 0) { if (rc != -12520) cmd(POLL); continue; }   // re-arm after an error
+                    answered = true;
+                    byte[] data = extra(r);
+                    if (data.length >= 4) { best = data; goodType = t; goodCmd = c; (c == ACTIVE ? t03 : t04).append(" ✓"); break outer; }
+                }
             }
+            cb.trace(t03.toString());
+            cb.trace(t04.toString());
             cmd(POWER_OFF);
         }
         if (best != null) {
@@ -143,7 +158,7 @@ final class SpReader implements Runnable {
             return best;
         }
         if (answered) { cb.noId("카드가 대답했지만 번호가 없습니다"); return new byte[0]; }
-        cb.trace("카드 번호를 얻지 못함 — 지금 값을 '카드 없음' 으로 다시 배웁니다");
+        cb.trace("카드 번호를 얻지 못함 — 사원증을 뗐다가 다시 대면 다시 시도합니다");
         return null;
     }
 
