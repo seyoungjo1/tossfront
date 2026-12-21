@@ -1008,11 +1008,20 @@
       '<div class="help">가운데: 풀린 뒤 다시 잠길 때까지(분). 잠금을 켜려면 PIN 을 먼저 등록하세요. 잠긴 동안에는 [설정] · 다른 앱 열기에 사원증이나 PIN 이 필요합니다.</div>' +
       '<div class="cards">' + (L.cards.length ? L.cards.map(function (c, i) {
         return '<div class="card-r"><span>💳 ' + esc(c.name) + '</span><small>' + esc(c.at || '') + '</small><button data-del="' + i + '">지우기</button></div>'; }).join('') : '<div class="help">등록한 사원증이 없습니다</div>') + '</div>' +
-      '<div class="btns" style="margin-top:10px"><button id="lkAdd">사원증 등록</button>' + (n === 'off' ? '<button id="lkNfc">NFC 켜기</button>' : '') + '</div>' +
+      '<div class="btns" style="margin-top:10px"><button id="lkAdd">사원증 등록</button>' + (n === 'off' ? '<button id="lkNfc">NFC 켜기</button>' : '') +
+        (APP && APP.spProbe ? '<button id="lkSp">받침 카드 리더 점검</button>' : '') + '</div>' +
       '<div class="help">완전 잠금(잠긴 동안 앱을 못 빠져나감): ' + (owner ? '켜짐 <button class="lk-b" id="lkOwnerOff">완전 잠금 해제</button>'
         : '꺼짐 — 쓰려면 PC 에서 한 번 <code>adb shell dpm set-device-owner kr.tossfront.calendar/.AdminReceiver</code>') + '</div>';
   }
+  function spProbe() {
+    openSheet('<h2>받침 카드 리더 점검</h2><div class="help">받침 속 보안 칩에 이 앱이 직접 연결되는지 봅니다. 사원증을 받침의 <b>대는 곳</b>에 올려 둔 채로 하면 RF 로 읽히는지도 함께 봅니다.</div><pre class="cols" id="spOut" style="max-height:52vh">점검 중…</pre>' +
+      '<div class="btns"><button id="spAgain">다시 점검</button><button class="primary" id="spClose">닫기</button></div>');
+    $('spClose').addEventListener('click', closeSheet);
+    $('spAgain').addEventListener('click', function () { $('spOut').textContent = '점검 중…'; APP.spProbe(); });
+    APP.spProbe();
+  }
   function bindLockSection() {
+    if ($('lkSp')) $('lkSp').addEventListener('click', spProbe);
     $('lkPin').addEventListener('click', function () {
       pinSheet(L.pin ? '새 PIN' : 'PIN 등록', '숫자 4~8자리를 누르고 [확인]', function (p1) {
         pinSheet('한 번 더', '같은 PIN 을 다시 누르세요', function (p2) {
@@ -1148,6 +1157,7 @@
     navigator.serviceWorker.register('sw.js').catch(function () { /* 무시 */ });
   }
   window.TFCal = {
+    onSpProbe: function (t) { if ($('spOut')) $('spOut').textContent = t; },
     reload: refresh, events: function () { return EVENTS; }, openEvent: openEvent, openDay: openDay, openSettings: openSettings,
     onCard: onCard,
     resumed: function () { syncLock(); },

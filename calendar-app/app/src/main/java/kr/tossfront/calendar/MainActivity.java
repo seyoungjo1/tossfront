@@ -323,6 +323,15 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void cardWait(final boolean on) { cardWanted = on; runOnUiThread(MainActivity.this::readerMode); }
 
+        /** Stand card reader (Sunmi SP over UART) probe; result goes to TFCal.onSpProbe(text). */
+        @JavascriptInterface
+        public void spProbe() {
+            new Thread(() -> {
+                final String r = SpProbe.run();
+                runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.TFCal && TFCal.onSpProbe && TFCal.onSpProbe(" + JSONObject.quote(r) + ")", null); });
+            }, "sp-probe").start();
+        }
+
         @JavascriptInterface
         public void openNfcSettings() { runOnUiThread(() -> start(new Intent(Settings.ACTION_NFC_SETTINGS))); }
 
