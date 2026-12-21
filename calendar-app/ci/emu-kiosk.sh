@@ -22,8 +22,8 @@ fail=0
 # ── 1) 버튼 줄 숨기기 ──
 shot k0
 adb shell input swipe $((W / 2)) $((H - 2)) $((W / 2)) $((H - 420)) 120
-sleep 0.15; shot k1
-sleep 0.6;  shot k2
+sleep 0.1;  shot k1
+sleep 0.3;  shot k2
 sleep 2.5;  shot k3
 python3 - "$OUT" <<'PY'
 import sys
@@ -37,14 +37,14 @@ def diff(a, b):
     x = ImageChops.difference(strip(a), strip(b)).getdata()
     return sum(x) / len(x)
 d1, d2, d3 = diff('k0', 'k1'), diff('k0', 'k2'), diff('k0', 'k3')
-print('아래쪽 차이(밀기 전 대비)  0.15초: %.1f   0.75초: %.1f   3초: %.1f' % (d1, d2, d3))
+print('아래쪽 차이(밀기 전 대비)  찍기1: %.1f   +0.3초: %.1f   +3초: %.1f' % (d1, d2, d3))
 appeared, gone = d1 > 3, d2 < 1.5
-print('::notice title=NAVBAR::버튼 줄 나타남=%s, 0.75초 안에 숨음=%s (차이 %.1f → %.1f)' % (appeared, gone, d1, d2))
+print('::notice title=NAVBAR::버튼 줄 나타남=%s, 다음 0.3초 안에 숨음=%s (차이 %.1f → %.1f)' % (appeared, gone, d1, d2))
 open('%s/navbar.txt' % d, 'w').write('%d %d\n' % (appeared, gone))
 PY
 read -r appeared gone < "$OUT/navbar.txt"
 [ "$appeared" = 1 ] || echo "::warning::밀어도 버튼 줄이 화면에 나타나지 않았습니다 (이 에뮬레이터에서는 숨김을 잴 수 없음)"
-if [ "$appeared" = 1 ] && [ "$gone" != 1 ]; then echo "::error::버튼 줄이 0.75초 안에 숨지 않았습니다"; fail=1; fi
+if [ "$appeared" = 1 ] && [ "$gone" != 1 ]; then echo "::error::버튼 줄이 0.3초 안에 숨지 않았습니다"; fail=1; fi
 
 # ── 2) ● · ■ 로 나가면 다시 맨 앞으로 ──
 for key in KEYCODE_HOME KEYCODE_APP_SWITCH; do

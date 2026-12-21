@@ -224,18 +224,11 @@ public class MainActivity extends Activity {
         // ◀ ● ■ 버튼 줄이 (가장자리 밀기 · 창 · 키보드로) 나오면 다시 숨긴다 — 잠겨 있으면 0.3초, 풀려 있으면 3초 뒤
     }
 
-    // ── ◀ ● ■ 버튼 줄 ── 0.25초마다 보고, 나와 있으면 숨긴다: 잠겼거나 전용 화면(잠금 꺼짐)이면 바로, 풀려 있으면 3초 뒤
+    // ── ◀ ● ■ 버튼 줄 ── 잠겼거나 전용 화면(잠금 꺼짐)이면 0.25초마다 보고 나와 있으면 바로 숨긴다. 풀려 있으면 그대로
     private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
-    private long barsSince;
     private final Runnable barWatch = new Runnable() {
         @Override public void run() {
-            if (barsShowing()) {
-                long now = android.os.SystemClock.uptimeMillis();
-                if (barsSince == 0) barsSince = now;
-                if (lockedState || kiosk || now - barsSince >= 3000) { hideBars(); barsSince = 0; }
-            } else {
-                barsSince = 0;
-            }
+            if ((lockedState || kiosk) && barsShowing()) hideBars();        // 잠김 · 전용 화면: 0.25초 간격으로 보므로 0.3초 안에 숨김. 풀려 있으면 그대로 둔다
             ui.postDelayed(this, 250);
         }
     };
