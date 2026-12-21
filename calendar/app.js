@@ -340,7 +340,7 @@
 
   // ── 그리기 ──
   var viewMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1), selDay = dayStart(new Date());
-  var rolling = true;                                  // 기본: 이번 주부터 5주. ‹ › 를 누르면 달 단위로 본다
+  var rolling = true;                                  // 기본: 이번 주부터 3주. ‹ › 를 누르면 달 단위로 본다
   function render() { renderHead(); renderBanner(); renderHero(); renderMemo(); renderAway(); renderToday(); renderUpcoming(); renderMonth(); status(); }
 
   /* ── 일정 제목 읽기 (실제 그룹웨어 일정 342건을 보고 정한 규칙) ──────────────────────────────
@@ -660,7 +660,7 @@
     var y = viewMonth.getFullYear(), m = viewMonth.getMonth(), today = new Date(), start, weeks;
     $('legend').innerHTML = (window.Domino.CATS || []).map(function (c) { return '<span style="--c:' + c.c + '"><i></i>' + c.k + '</span>'; }).join('');
     if (rolling) {
-      start = addDays(dayStart(today), -today.getDay()); weeks = document.body.classList.contains('port') ? 4 : 5;
+      start = addDays(dayStart(today), -today.getDay()); weeks = 3;                       // 이번 주부터 3주
       var last = addDays(start, weeks * 7 - 1); m = -1;
       $('mMonth').textContent = (start.getMonth() + 1) + '월' + (last.getMonth() !== start.getMonth() ? ' – ' + (last.getMonth() + 1) + '월' : '');
       $('mYear').textContent = '이번 주부터';
