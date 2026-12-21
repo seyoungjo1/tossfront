@@ -18,8 +18,10 @@ import java.util.concurrent.TimeUnit;
  * Device names inside the SP: SCC0 = contact IC, SCCL0 = contactless (RF), MAG = magnetic stripe.
  */
 final class SpProbe {
-    static final String[] PATHS = {"/dev/ttyS3", "/dev/ttyMT1", "/dev/ttyS1", "/dev/ttyS4"};
-    private static final int STATUS = 0x0A, POLL = 0x02, POWER_ON = 0x04, POWER_OFF = 0x07;
+    static final String[] PATHS = System.getProperty("tfcal.sp") != null ? new String[]{System.getProperty("tfcal.sp")}
+            : new String[]{"/dev/ttyS3", "/dev/ttyMT1", "/dev/ttyS1", "/dev/ttyS4"};
+    private static final int STATUS = 0x0A, POLL = 0x02, ACTIVE = 0x03, POWER_ON = 0x04, POWER_OFF = 0x07;
+    private static final int NO_CARD = -12001;
 
     private final StringBuilder out = new StringBuilder();
     private FileDescriptor fd;
@@ -65,10 +67,51 @@ final class SpProbe {
         if (!ok) { line("결과: 장치는 열렸지만 보안 칩이 대답하지 않습니다"); return; }
         line("결과: 보안 칩과 연결됐습니다");
         cmd("IC 꽂힘 상태", STATUS, "SCC0");
-        cmd("RF 상태", STATUS, "SCCL0");
-        cmd("RF 찾기", POLL, "SCCL0");
-        byte[] on = cmd("RF 켜기(카드 정보)", POWER_ON, "SCCL0", 0, 256);
-        if (on != null) cmd("RF 끄기", POWER_OFF, "SCCL0");
+        byte[] base = cmd("RF 상태", STATUS, "SCCL0");
+        byte[] basePoll = cmd("RF 찾기", POLL, "SCCL0");
+        cmd("RF 활성화(03)", ACTIVE, "SCCL0", 0);
+        cmd("RF 켜기(04)", POWER_ON, "SCCL0", 0, 256);
+        cmd("RF 끄기", POWER_OFF, "SCCL0");
+        // 15 seconds: keep asking while the badge is held on the stand, and catch the moment it changes.
+        line("— 15초 동안 사원증을 기다립니다 —");
+        final int bs = lastCodeOf(base), bp = lastCodeOf(basePoll);
+        long end = System.currentTimeMillis() + 15000;
+        int tries = 0;
+        boolean seen = false;
+        while (System.currentTimeMillis() < end && !seen) {
+            tries++;
+            byte[] rs = quiet(STATUS, "SCCL0");
+            byte[] pl = quiet(POLL, "SCCL0");
+            int cs = lastCodeOf(rs), cp = lastCodeOf(pl);
+            boolean changed = (cs != Integer.MIN_VALUE && cs != bs) || (cp != Integer.MIN_VALUE && cp != bp);
+            if (changed) {
+                seen = true;
+                line("변화 감지 (" + tries + "번째)");
+                cmd("RF 상태", STATUS, "SCCL0");
+                cmd("RF 찾기", POLL, "SCCL0");
+                cmd("RF 활성화(03)", ACTIVE, "SCCL0", 0);
+                cmd("RF 켜기(04)", POWER_ON, "SCCL0", 0, 256);
+                cmd("RF 끄기", POWER_OFF, "SCCL0");
+            }
+            sleep(300);
+        }
+        if (!seen && (bs != Integer.MIN_VALUE && bs != NO_CARD || bp != Integer.MIN_VALUE && bp != NO_CARD))
+            line("참고: 처음부터 RF 결과가 '카드 없음(-12001)' 이 아니었습니다 (상태=" + bs + ", 찾기=" + bp + ") — 사원증을 떼고 다시 점검해 보세요");
+        line(seen ? "결과: RF 에서 카드 반응이 있었습니다 — 위 값으로 사원증 읽기를 만들 수 있습니다"
+                : "결과: 15초 동안 RF 반응 없음 (" + tries + "번 물어봄) — 사원증을 받침의 대는 표시 위에 올려 둔 채 다시 점검해 보세요");
+    }
+
+    /** Same as cmd() but does not log; returns the payload or null. */
+    private byte[] quiet(int c, Object... args) {
+        int len = out.length();
+        byte[] p = cmd("", c, args);
+        out.setLength(len);
+        return p;
+    }
+
+    private static int lastCodeOf(byte[] payload) {
+        if (payload == null || payload.length < 8 || payload[1] < 1 || (payload[2] & 0xff) != 4 || payload[3] != 0) return Integer.MIN_VALUE;
+        return (payload[4] & 0xff) | (payload[5] & 0xff) << 8 | (payload[6] & 0xff) << 16 | payload[7] << 24;
     }
 
     /** Sends one card command and logs the result code and the reply payload. Returns the payload or null. */

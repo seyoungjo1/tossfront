@@ -1014,7 +1014,7 @@
         : '꺼짐 — 쓰려면 PC 에서 한 번 <code>adb shell dpm set-device-owner kr.tossfront.calendar/.AdminReceiver</code>') + '</div>';
   }
   function spProbe() {
-    openSheet('<h2>받침 카드 리더 점검</h2><div class="help">받침 속 보안 칩에 이 앱이 직접 연결되는지 봅니다. 사원증을 받침의 <b>대는 곳</b>에 올려 둔 채로 하면 RF 로 읽히는지도 함께 봅니다.</div><pre class="cols" id="spOut" style="max-height:52vh">점검 중…</pre>' +
+    openSheet('<h2>받침 카드 리더 점검</h2><div class="help">받침 속 보안 칩에 이 앱이 직접 연결되는지 봅니다. 연결되면 <b>15초 동안</b> RF 를 지켜보니, 그동안 사원증을 받침의 <b>대는 표시(📶)</b> 위에 올려 두세요.</div><pre class="cols" id="spOut" style="max-height:52vh">점검 중…</pre>' +
       '<div class="btns"><button id="spAgain">다시 점검</button><button class="primary" id="spClose">닫기</button></div>');
     $('spClose').addEventListener('click', closeSheet);
     $('spAgain').addEventListener('click', function () { $('spOut').textContent = '점검 중…'; APP.spProbe(); });
