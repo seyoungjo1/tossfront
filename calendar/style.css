@@ -353,3 +353,25 @@ body.land .fs-title { font-size: 92px; }
 .tgrid.only-side .tside { border-left: 0; padding-left: 8px; }
 .tgrid.only-main { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .tgrid.only-main .tside { display: none; }
+
+/* ── 오늘 일정 오른쪽: 휴가 → 출장 → 교육 (아이콘 타일 + 인원 + 이름표) ── */
+.tgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.tside { border-left: 0; padding: 0; gap: 12px; }
+.grp { display: block; --c: #3182f6; --cs: color-mix(in srgb, var(--c) 11%, var(--card)); }
+.grp.leave { --c: #f04452; } .grp.trip { --c: #ff8a00; } .grp.edu { --c: #8b5cf6; }
+.gh { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; width: auto; color: var(--t1); }
+.gi { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; flex: none;
+  background: linear-gradient(140deg, color-mix(in srgb, var(--c) 72%, #fff) 0%, var(--c) 100%); box-shadow: 0 6px 14px -8px var(--c); }
+.gi svg { width: 20px; height: 20px; stroke: #fff; stroke-width: 2; fill: none; }
+.grp.trip .gi svg { fill: #fff; stroke: none; }
+.gl { font-size: 18px; font-weight: 800; letter-spacing: -0.03em; }
+.gn { font-size: 15px; font-weight: 800; color: var(--c); background: var(--cs); padding: 2px 9px; border-radius: 999px; }
+.gc { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 44px; }
+.gp { display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 6px 12px 6px 11px; border-radius: 12px; background: var(--cs);
+  border: 1px solid color-mix(in srgb, var(--c) 18%, transparent); max-width: 100%; }
+.gp span { font-size: 16px; font-weight: 750; color: var(--t1); }
+.gp small { font-size: 12.5px; font-weight: 700; color: color-mix(in srgb, var(--c) 80%, var(--t1)); background: color-mix(in srgb, var(--c) 14%, transparent);
+  padding: 1px 7px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tgrid.only-side .tside { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); align-content: start; gap: 14px 18px; padding: 2px 6px; }
+.tgrid.only-side .gc { padding-left: 0; }
+body.dark .gp { border-color: color-mix(in srgb, var(--c) 30%, transparent); }

@@ -427,7 +427,7 @@
   }
   var ICONS = {
     edu: '<svg viewBox="0 0 24 24"><path d="M2.5 9 12 4.5 21.5 9 12 13.5z"/><path d="M6.5 11v4.6c0 1.2 2.5 2.9 5.5 2.9s5.5-1.7 5.5-2.9V11"/><path d="M21.5 9v5.5"/></svg>',
-    leave: '<svg viewBox="0 0 24 24"><circle cx="16.5" cy="6.5" r="2.6"/><path d="M3 20c2-1.4 4-1.4 6 0s4 1.4 6 0 4-1.4 6 0"/><path d="M8.5 16.5c.2-3.6 1.2-6.6 3-9"/><path d="M4.5 9.5c2.6-2.6 6.4-2.9 8.9-.6M13.4 8.9c-2.9-.9-5.6.6-6.6 3.1"/></svg>',
+    leave: '<svg viewBox="0 0 24 24"><path d="M2.8 11.2a9.2 9.2 0 0 1 18.4 0z"/><path d="M12 2v1.3M12 11.2v7.3a2.3 2.3 0 0 1-4.6 0"/><path d="M7.4 11.2c0-4.2 2-7 4.6-8.1M16.6 11.2c0-4.2-2-7-4.6-8.1"/></svg>',
     trip: '<svg viewBox="0 0 24 24"><path d="M10.2 13.8 4 12.6l-1.2 1.2 5.3 2.6 2.6 5.3 1.2-1.2-1.2-6.2 4.6-4.6 3.9 7.1 1.4-1.4-1.6-9.7 2.5-2.5a1.6 1.6 0 0 0-2.3-2.3l-2.5 2.5-9.7-1.6-1.4 1.4 7.1 3.9z"/></svg>',
   };
   /* ── 휴가중 · 출장중 · 교육중: 화면 전체 색이 바뀌고, 아래쪽에 달력 하나 ── 누르면 1분 동안 일정판을 보여 준다 */
@@ -619,14 +619,17 @@
       any = true;
       var wrap = document.createElement('div');
       wrap.className = 'grp ' + k;
-      wrap.innerHTML = '<div class="gh"><i></i>' + KIND_NAME[k] + ' <b>' + g.length + '</b></div>';
+      wrap.innerHTML = '<div class="gh"><span class="gi">' + ICONS[k] + '</span><span class="gl">' + KIND_NAME[k] + '</span><span class="gn">' + g.length + '명</span></div>';
+      var chips = document.createElement('div');
+      chips.className = 'gc';
       g.forEach(function (x) {
         var b = document.createElement('button');
         b.className = 'gp';
         b.innerHTML = '<span>' + esc(x.name) + '</span>' + (x.note ? '<small>' + esc(x.note) + '</small>' : '');
         b.addEventListener('click', function () { openEvent(x.e); });
-        wrap.appendChild(b);
+        chips.appendChild(b);
       });
+      wrap.appendChild(chips);
       side.appendChild(wrap);
     });
     if (!any) side.innerHTML = '<div class="empty small">오늘 휴가 · 출장 · 교육 없음</div>';
