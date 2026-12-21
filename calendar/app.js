@@ -18,7 +18,9 @@
     place: '오산시', lat: 37.1499, lon: 127.0771,
     theme: 'light',                // light | dark
     layout: 'auto',                // auto | port | land
-    dimFrom: 22, dimTo: 6,         // 이 시간 사이에는 화면을 어둡게 (같으면 끔)
+    dimFrom: 19, dimTo: 7,         // 절전: 이 시간 사이에는 밝기를 최소로 · 검은 화면에 흐린 시계 (같으면 끔)
+    me: '조세영',                  // 오늘 일정에 휴가(이름…) · 출장(이름…) 이 있으면 '휴가중입니다' · '출장중입니다'
+    corner: 32,                    // 화면 모서리 둥글기 (px) — 토스 프론트 화면 모서리에 맞춘다
   };
 
   // ── 설정 ──
@@ -27,6 +29,7 @@
     try { s = JSON.parse(localStorage.getItem(KEY_SET) || '{}') || {}; } catch (e) { s = {}; }
     var out = Object.assign({}, DEFAULTS, s);
     out.map = Object.assign({}, DEFAULTS.map, s.map || {});
+    if (s.dimFrom === 22 && s.dimTo === 6) { out.dimFrom = 19; out.dimTo = 7; }   // 예전 기본값(22~6시)이면 새 기본값으로
     var q = new URLSearchParams(location.search);
     if (q.get('data')) out.url = q.get('data');
     if (q.get('layout')) out.layout = q.get('layout');
@@ -100,15 +103,12 @@
     $('time').textContent = hm(now);
     var h = now.getHours(), f = +S.dimFrom, t = +S.dimTo;
     var night = f !== t && (f < t ? h >= f && h < t : h >= f || h < t);
-    if (night !== document.body.classList.contains('night')) {
-      document.body.classList.toggle('night', night);
-      if (APP && APP.setBrightness) { try { APP.setBrightness(night ? 0.04 : -1); } catch (e) { /* 무시 */ } }
-    }
+    sleepTick(now, night && Date.now() > wakeUntil);
     // 하루 한 번 새벽 4시에 새로 불러온다 (오래 켜 둔 화면의 메모리 정리 · 앱 파일 갱신)
     if (h === 4 && now.getMinutes() === 0 && performance.now() > 3600000 && $('sheet').hidden) { location.reload(); return; }
     if (ymd(now) !== lastDay) {
       lastDay = ymd(now); viewMonth = new Date(now.getFullYear(), now.getMonth(), 1); selDay = dayStart(now); render();
-    } else if (now.getMinutes() !== lastMin) { renderHero(); renderToday(); }
+    } else if (now.getMinutes() !== lastMin) { renderBanner(); renderHero(); renderToday(); }
     lastMin = now.getMinutes();
   }
   function renderHead() {
@@ -290,7 +290,75 @@
   // ── 그리기 ──
   var viewMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1), selDay = dayStart(new Date());
   var rolling = true;                                  // 기본: 이번 주부터 5주. ‹ › 를 누르면 달 단위로 본다
-  function render() { renderHead(); renderHero(); renderMemo(); renderAway(); renderToday(); renderUpcoming(); renderMonth(); status(); }
+  function render() { renderHead(); renderBanner(); renderHero(); renderMemo(); renderAway(); renderToday(); renderUpcoming(); renderMonth(); status(); }
+
+  /* ── 휴가중 · 출장중 ── 오늘 일정 제목에 이름(설정 '내 이름')과 함께
+       '휴가' · '연차' · '반차' 가 있으면 휴가중, '출장' 이 있으면 출장중 (괄호 모양 등은 따지지 않는다).
+     시간이 적힌 일정(반차 등)은 그 시간 안에만. 종일로 적힌 반차는 제목의 '오전'(~13시) · '오후'(13시~)로 판단 */
+  function myStatus(now) {
+    var me = String(S.me || '').trim(), found = null;
+    if (!me) return null;
+    eventsOn(now).forEach(function (e) {
+      var t = e.title || '';
+      if (t.indexOf(me) < 0) return;                                              // 제목에 이름이 있을 때만 (작성자 칸은 보지 않는다)
+      var kind = /출장/.test(t) ? 'trip' : /휴가|연차|반차/.test(t) ? 'leave' : '';
+      if (!kind) return;
+      var sp = span(e), from = sp[0], to = sp[1];
+      if (e.allDay && /반차/.test(t) && sameDay(from, addDays(to, -1))) {          // 종일로 적힌 반차: 오전 · 오후로
+        var d0 = dayStart(now);
+        if (/오전/.test(t)) { from = d0; to = new Date(d0.getTime() + 13 * 3600000); }
+        else if (/오후/.test(t)) { from = new Date(d0.getTime() + 13 * 3600000); to = addDays(d0, 1); }
+      }
+      if (now < from || now >= to) return;
+      var timed = !e.allDay || to - from < 86400000;
+      var until = timed ? hm(to) + '까지' : sameDay(addDays(to, -1), now) ? '오늘까지' : md(addDays(to, -1)) + '까지';
+      // 제목에서 종류 · 이름 · 괄호를 빼고 남는 것(행선지 · 오전/오후 등)을 덧붙인다
+      var detail = t.replace(new RegExp(me, 'g'), ' ').replace(/휴가|연차|출장/g, ' ').replace(/[()（）\[\]_,·\/]/g, ' ').replace(/\s+/g, ' ').trim();
+      var st = { kind: kind, name: me, detail: detail, until: until, e: e };
+      if (!found || (found.kind === 'trip' && kind === 'leave')) found = st;
+    });
+    return found;
+  }
+  var ICONS = {
+    leave: '<svg viewBox="0 0 24 24"><circle cx="16.5" cy="6.5" r="2.6"/><path d="M3 20c2-1.4 4-1.4 6 0s4 1.4 6 0 4-1.4 6 0"/><path d="M8.5 16.5c.2-3.6 1.2-6.6 3-9"/><path d="M4.5 9.5c2.6-2.6 6.4-2.9 8.9-.6M13.4 8.9c-2.9-.9-5.6.6-6.6 3.1"/></svg>',
+    trip: '<svg viewBox="0 0 24 24"><path d="M10.2 13.8 4 12.6l-1.2 1.2 5.3 2.6 2.6 5.3 1.2-1.2-1.2-6.2 4.6-4.6 3.9 7.1 1.4-1.4-1.6-9.7 2.5-2.5a1.6 1.6 0 0 0-2.3-2.3l-2.5 2.5-9.7-1.6-1.4 1.4 7.1 3.9z"/></svg>',
+  };
+  function renderBanner() {
+    var el = $('banner'), st = myStatus(new Date());
+    if (!st) { el.className = 'banner'; el.innerHTML = ''; el.onclick = null; return; }
+    el.className = 'banner on ' + st.kind;
+    var sub = [st.name, st.until];
+    if (st.detail) sub.push(st.detail);
+    el.innerHTML = '<span class="b-ic">' + ICONS[st.kind] + '</span><span class="b-tx"><b>' + (st.kind === 'trip' ? '출장중입니다' : '휴가중입니다') + '</b>' +
+      '<small>' + esc(sub.join(' · ')) + '</small></span>';
+    el.onclick = function () { openEvent(st.e); };
+  }
+
+  /* ── 절전 (기본 저녁 7시 ~ 아침 7시) ── 밝기를 최소로 낮추고 검은 화면에 흐린 시계만. 만지면 1분 동안 깨어난다 */
+  var sleeping = false, wakeUntil = 0;
+  function sleepTick(now, on) {
+    if (on !== sleeping) {
+      sleeping = on;
+      $('sleep').hidden = !on;
+      document.body.classList.toggle('night', on);
+      if (APP && APP.setBrightness) { try { APP.setBrightness(on ? 0.01 : -1); } catch (e) { /* 무시 */ } }
+      if (on) closeSheet();
+    }
+    if (!on) return;
+    $('sTime').textContent = hm(now);
+    $('sDate').textContent = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 ' + DOW[now.getDay()] + '요일';
+    var st = myStatus(now);
+    $('sNote').textContent = (st ? (st.kind === 'trip' ? '출장중입니다' : '휴가중입니다') + ' · ' : '') + '절전 중 · ' + pad(+S.dimTo) + ':00 에 켜집니다 · 만지면 잠깐 켜집니다';
+    if (now.getSeconds() === 0) {                     // 잔상 막기: 1분마다 시계 자리를 조금씩 옮긴다
+      var b = $('sBox');
+      b.style.transform = 'translate(' + Math.round(Math.random() * 120 - 60) + 'px,' + Math.round(Math.random() * 240 - 120) + 'px)';
+    }
+  }
+  $('sleep').addEventListener('pointerdown', function (ev) {
+    ev.preventDefault();
+    wakeUntil = Date.now() + 60000;                     // 만지면 1분 동안 깨어난다
+    sleepTick(new Date(), false);
+  });
 
   /* 메모 칸: 보일 마지막 날이 지난 것은 숨기고, 칸을 넘치면 6초마다 한 쪽씩 넘긴다 */
   var MEMO_COLORS = { blue: '#3182f6', red: '#f04452', orange: '#ff8a00', green: '#03b26c', purple: '#8b5cf6', gray: '#8b95a1' };
@@ -591,8 +659,11 @@
       sel('fLayout', S.layout, [['auto', '방향 자동'], ['port', '세로'], ['land', '가로']]) +
       '<input id="fRef" type="number" min="1" max="120" value="' + esc(S.refreshMin) + '" title="새로 받기 간격(분)"></div>' +
       '<div class="help">세 번째 칸은 새로 받기 간격(분)입니다.</div>' +
-      '<label>밤에 어둡게 (시작 시 · 끝 시, 같으면 끔)</label><div class="row3"><input id="fDimFrom" type="number" min="0" max="23" value="' + esc(S.dimFrom) + '">' +
-      '<input id="fDimTo" type="number" min="0" max="23" value="' + esc(S.dimTo) + '"><span></span></div>' +
+      '<label>절전 (시작 시 · 끝 시, 같으면 끔) · 모서리 둥글기(px)</label><div class="row3"><input id="fDimFrom" type="number" min="0" max="23" value="' + esc(S.dimFrom) + '">' +
+      '<input id="fDimTo" type="number" min="0" max="23" value="' + esc(S.dimTo) + '"><input id="fCorner" type="number" min="0" max="120" value="' + esc(S.corner) + '"></div>' +
+      '<div class="help">절전 시간에는 밝기를 최소로 낮추고 검은 화면에 흐린 시계만 보여 줍니다. 만지면 1분 동안 켜집니다. 모서리는 화면 모서리에 딱 맞을 때까지 조절하세요.</div>' +
+      '<label>휴가중 · 출장중 표시할 이름</label><input id="fMe" value="' + esc(S.me) + '" placeholder="예: 조세영">' +
+      '<div class="help">오늘 일정 제목에 이 이름과 \'휴가 · 연차 · 반차\' 가 함께 있으면 \'휴가중입니다\', \'출장\' 이 함께 있으면 \'출장중입니다\' 를 위쪽에 띄웁니다. 반차는 일정 시간(종일이면 오전 · 오후)으로 판단합니다. 비우면 띄우지 않습니다.</div>' +
       '<label>날씨 지역 (이름 · 위도 · 경도)</label><div class="row3"><input id="fPlace" value="' + esc(S.place) + '"><input id="fLat" value="' + esc(S.lat) + '"><input id="fLon" value="' + esc(S.lon) + '"></div>' +
       '<label>칸 지정 (제목 · 시작 · 끝) — 보통은 자동</label><div class="row3">' + sel('fTitle', S.map.title, colPairs) + sel('fStart', S.map.start, colPairs) + sel('fEnd', S.map.end, colPairs) + '</div>' +
       '<div style="margin-top:8px">' + sel('fLoc', S.map.location, [['', '장소 칸: 자동']].concat(colPairs.slice(1))) + '</div>' +
@@ -607,9 +678,9 @@
         map: { title: $('fTitle').value, start: $('fStart').value, end: $('fEnd').value, location: $('fLoc').value },
         refreshMin: Math.max(1, Math.min(120, num('fRef', 5))), theme: $('fTheme').value, layout: $('fLayout').value,
         place: $('fPlace').value.trim() || DEFAULTS.place, lat: num('fLat', DEFAULTS.lat), lon: num('fLon', DEFAULTS.lon),
-        dimFrom: num('fDimFrom', 22) | 0, dimTo: num('fDimTo', 6) | 0,
+        dimFrom: num('fDimFrom', 19) | 0, dimTo: num('fDimTo', 7) | 0, corner: Math.max(0, Math.min(120, num('fCorner', 32))), me: $('fMe').value.trim(),
       });
-      saveSettings(S); closeSheet(); applyTheme(); fit(); EVENTS = []; weather(true); refresh();
+      saveSettings(S); closeSheet(); applyTheme(); fit(); wakeUntil = 0; EVENTS = []; weather(true); refresh();
     });
     $('fReset').addEventListener('click', function () {
       if (!confirm('설정을 처음 값으로 되돌릴까요?')) return;
@@ -649,7 +720,9 @@
     $('time').addEventListener('pointerdown', function () { t = setTimeout(openSettings, 3000); });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (n) { $('time').addEventListener(n, function () { clearTimeout(t); }); });
   })();
+  function applyCorner() { document.documentElement.style.setProperty('--corner', Math.max(0, Math.min(120, +S.corner || 0)) + 'px'); }
   function applyTheme() {
+    applyCorner();
     document.body.classList.toggle('dark', S.theme === 'dark');
     document.querySelector('meta[name=theme-color]').setAttribute('content', S.theme === 'dark' ? '#101013' : '#f2f4f6');
   }

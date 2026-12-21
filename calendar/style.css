@@ -28,12 +28,12 @@ svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2
 #stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: grid; gap: 14px; padding: 26px 26px 12px; }
 body.port #stage { width: 800px; height: 1280px;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
-  grid-template-areas: "hd" "hero" "away" "agenda" "month" "ft"; }
+  grid-template-rows: auto auto auto auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "hd" "banner" "hero" "away" "agenda" "month" "ft"; }
 body.land #stage { width: 1280px; height: 800px; column-gap: 18px;
   grid-template-columns: 468px minmax(0, 1fr);
-  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
-  grid-template-areas: "hd month" "hero month" "away month" "agenda month" "ft month"; }
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "hd month" "banner month" "hero month" "away month" "agenda month" "ft month"; }
 .hd { grid-area: hd; } .top2 { grid-area: hero; } .away { grid-area: away; } .agenda { grid-area: agenda; } .month { grid-area: month; } .ft { grid-area: ft; }
 .card { background: var(--card); border-radius: 24px; box-shadow: var(--shadow); min-height: 0; }
 
@@ -184,7 +184,7 @@ pre.cols { font-size: 13px; background: var(--bg); border-radius: 12px; padding:
 
 /* 밤에는 화면을 어둡게 (번인·눈부심) */
 .dim { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 2s; z-index: 5; }
-body.night .dim { opacity: .5; }
+body.night .dim { opacity: 0; }
 
 /* ── 세로 화면 다듬기: 벽·카운터에서 한눈에 읽히게 글자를 키우고, 오늘 일정은 내용만큼, 달력이 나머지를 쓴다 ── */
 body.port .hd-date { font-size: 38px; }
@@ -237,3 +237,36 @@ body.land .hero { min-height: 0; }
 .hd-l { display: flex; align-items: center; gap: 18px; min-width: 0; }
 .hd-logo { height: 72px; width: auto; display: block; flex: none; }
 body.land .hd-logo { height: 58px; }
+
+/* ── 휴가중 · 출장중 ── */
+.banner { grid-area: banner; display: none; position: relative; overflow: hidden; align-items: center; gap: 20px; padding: 22px 26px;
+  border-radius: 26px; color: #fff; box-shadow: 0 10px 28px -12px var(--bc, rgba(240, 68, 82, .55)); cursor: pointer; }
+.banner.on { display: flex; animation: bIn .5s cubic-bezier(.2, .8, .2, 1); }
+@keyframes bIn { from { opacity: 0; transform: translateY(-8px) scale(.98); } }
+.banner.leave { --bc: rgba(240, 68, 82, .55); background: linear-gradient(120deg, #ff8a9a 0%, #f04452 48%, #c9295f 100%); }
+.banner.trip { --bc: rgba(255, 138, 0, .55); background: linear-gradient(120deg, #ffc35a 0%, #ff8a00 50%, #f2590c 100%); }
+.banner::before, .banner::after { content: ''; position: absolute; border-radius: 50%; background: rgba(255, 255, 255, .13); pointer-events: none; }
+.banner::before { width: 260px; height: 260px; right: -70px; top: -120px; }
+.banner::after { width: 150px; height: 150px; right: 120px; bottom: -95px; background: rgba(255, 255, 255, .09); }
+.b-ic { flex: none; width: 70px; height: 70px; border-radius: 22px; background: rgba(255, 255, 255, .22); display: grid; place-items: center;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); }
+.b-ic svg { width: 40px; height: 40px; stroke: #fff; stroke-width: 1.9; }
+.banner.trip .b-ic svg { fill: #fff; stroke: none; }
+.b-tx { display: flex; flex-direction: column; position: relative; z-index: 1; min-width: 0; }
+.b-tx b { font-size: 38px; font-weight: 800; letter-spacing: -0.045em; line-height: 1.1; text-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+.b-tx small { font-size: 19px; font-weight: 650; opacity: .92; margin-top: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.land .b-tx b { font-size: 32px; }
+body.land .banner { padding: 18px 22px; }
+
+/* ── 절전 화면 ── */
+.sleep { position: fixed; inset: 0; z-index: 50; background: #000; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.sleep[hidden] { display: none; }
+.s-box { text-align: center; transition: transform 3s ease; }
+.s-time { font-size: 15vmin; font-weight: 300; color: #3a3f47; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+.s-date { font-size: 3.6vmin; color: #2c3036; margin-top: 2vmin; font-weight: 500; }
+.s-note { font-size: 2.4vmin; color: #23262b; margin-top: 3vmin; font-weight: 500; }
+
+/* ── 화면 모서리 ── 모서리 밖을 검게 칠해 토스 프론트 화면 모서리에 맞춘다 (누르기는 그대로 통과) */
+:root { --corner: 32px; }
+.corners { position: fixed; inset: 0; z-index: 100; pointer-events: none; border-radius: var(--corner); box-shadow: 0 0 0 200px #000; }
+html { background: #000; }

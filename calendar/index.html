@@ -26,6 +26,8 @@
     </div>
   </header>
 
+  <section class="banner" id="banner"></section>
+
   <section class="top2">
     <div class="hero" id="hero"></div>
     <div class="memo" id="memo"><div class="cap">메모 <b id="memoCount"></b></div><div class="ml" id="memoList"></div></div>
@@ -69,6 +71,14 @@
 </div>
 
 <div class="dim" id="dim"></div>
+
+<!-- 절전 화면 (저녁 7시 ~ 아침 7시): 검은 바탕에 흐린 시계만 -->
+<div class="sleep" id="sleep" hidden>
+  <div class="s-box" id="sBox"><div class="s-time" id="sTime"></div><div class="s-date" id="sDate"></div><div class="s-note" id="sNote"></div></div>
+</div>
+
+<!-- 화면 모서리를 토스 프론트 모서리에 맞춰 둥글게 깎는다 (모서리 밖은 검게) -->
+<div class="corners" aria-hidden="true"></div>
 
 <script src="vendor/qrcode.js"></script>
 <script src="holidays.js"></script>
