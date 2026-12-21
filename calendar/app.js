@@ -81,7 +81,7 @@
     return md(e.start) + ' ' + hm(e.start) + (e.end && e.end > e.start ? ' ~ ' + (sameDay(e.start, e.end) ? '' : md(e.end) + ' ') + hm(e.end) : '');
   }
   // 작성자 칸은 '등록한 사람' 이지 일정의 주인공이 아니다 (대신 등록하는 일이 많다) → '등록 이름' 으로 보여 준다
-  function who(e) { return e.people && e.people.length ? '등록 ' + e.people.join(', ') : ''; }
+  function who(e) { return ''; }                     // 작성자(등록한 사람)는 화면에 보이지 않는다 — 이름 알아보기(learnNames)에만 쓴다
 
   // ── 판 고르기 · 맞추기 ──
   var shift = [0, 0], W = 800, H = 1280;
