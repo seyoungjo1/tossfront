@@ -64,7 +64,13 @@ header h1 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.04e
 .memo .dot { width: 20px; height: 20px; border-radius: 50%; margin-top: 12px; cursor: pointer; box-shadow: 0 0 0 3px var(--card), 0 0 0 4px var(--line); }
 .memo textarea { width: 100%; border: 0; background: var(--bg); border-radius: 12px; padding: 10px 12px; min-height: 56px; resize: vertical; font-size: 16px; font-weight: 600; outline: none; }
 .memo input { width: 100%; border: 0; background: var(--bg); border-radius: 10px; padding: 9px 10px; font-weight: 600; }
-.memo .del { height: 36px; font-size: 22px; color: var(--t3); border-radius: 10px; margin-top: 8px; }
+.memo .del { height: 36px; padding: 0 10px; font-size: 14px; font-weight: 700; color: var(--red); background: color-mix(in srgb, var(--red) 10%, transparent); border-radius: 10px; margin-top: 8px; white-space: nowrap; }
+.memo { grid-template-columns: 24px 1fr 150px 64px; }
+.pw { position: relative; }
+.pw input { padding-right: 62px !important; }
+.pw button { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); padding: 6px 10px; border-radius: 9px; font-size: 13px; font-weight: 700; color: var(--t2); }
+.pw button:hover { background: var(--hover); }
+.f input.bad { box-shadow: 0 0 0 2px var(--red); }
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: #191f28; color: #fff; padding: 13px 20px; border-radius: 14px; font-weight: 700;
   box-shadow: 0 10px 30px -10px rgba(0, 0, 0, .4); opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 90vw; }
 .toast.on { opacity: 1; } .toast.bad { background: var(--red); }
@@ -88,7 +94,7 @@ a { color: var(--blue); }
     <div class="row">
       <div class="f" style="flex:2 1 260px"><label>Firebase 주소</label><input id="cDb" placeholder="https://…firebasedatabase.app"></div>
       <div class="f"><label>보드 이름</label><input id="cBoard" placeholder="일정판 [설정]의 이름" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
-      <div class="f"><label>쓰기 비밀번호</label><input id="cPw" type="password" autocomplete="current-password"></div>
+      <div class="f"><label>쓰기 비밀번호</label><div class="pw"><input id="cPw" type="password" name="tfcal-board-key" autocomplete="new-password" readonly spellcheck="false"><button type="button" id="cPwEye" title="입력한 값 보기">보기</button></div></div>
       <button class="btn p" id="cSave">연결</button>
     </div>
     <div class="status" id="cStatus"></div>
@@ -132,7 +138,7 @@ a { color: var(--blue); }
       <h2>메모</h2>
       <div class="hint">일정판 위쪽 '메모' 칸에 보입니다. 점을 눌러 색을 바꾸고, 보일 마지막 날을 정하면 그 뒤엔 저절로 숨습니다. Ctrl+Enter 로 바로 보냅니다.</div>
       <div id="memoList"></div>
-      <div class="row"><button class="btn" id="mAdd">+ 메모 추가</button><button class="btn p" id="mSend">일정판으로 보내기</button></div>
+      <div class="row"><button class="btn" id="mAdd">+ 메모 추가</button><button class="btn p" id="mSend">일정판으로 보내기</button><button class="btn" id="mClear" style="margin-left:auto;color:var(--red)">모두 지우기</button></div>
     </div>
   </section>
 
@@ -178,7 +184,12 @@ a { color: var(--blue); }
   function put(name, v) {
     return fetch(base() + '/' + name + '.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ _pw: C.pw || '', v: v }) })
       .then(function (r) {
-        if (r.status === 401 || r.status === 403) throw new Error('Firebase 가 거절했습니다 — 쓰기 비밀번호, 그리고 규칙에 \'' + name + '\' 자리가 있는지 확인하세요');
+        if (r.status === 401 || r.status === 403) {
+          // 거의 언제나 비밀번호가 다른 것 (브라우저가 다른 저장 비밀번호를 채운 경우 포함) → 칸을 비우고 다시 넣게 한다
+          C.pw = ''; save(); $('cPw').value = ''; $('cPw').classList.add('bad'); $('cPw').removeAttribute('readonly'); $('cPw').focus();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          throw new Error('쓰기 비밀번호가 맞지 않습니다 — 위 칸에 다시 입력하고 [연결]을 누른 뒤 다시 보내세요');
+        }
         if (!r.ok) throw new Error('HTTP ' + r.status);
       });
   }
@@ -203,6 +214,9 @@ a { color: var(--blue); }
       }).catch(function (e) { $('cStatus').textContent = '불러오지 못했습니다: ' + e.message; });
   }
   $('cDb').value = C.db; $('cBoard').value = C.board || ''; $('cPw').value = C.pw || '';
+  setTimeout(function () { $('cPw').removeAttribute('readonly'); }, 600);   // 브라우저가 페이지를 열 때 저장 비밀번호를 채워 넣지 못하게 잠깐 막아 둔다
+  $('cPwEye').onclick = function () { var i = $('cPw'); i.type = i.type === 'password' ? 'text' : 'password'; this.textContent = i.type === 'password' ? '보기' : '숨기기'; };
+  $('cPw').addEventListener('input', function () { this.classList.remove('bad'); });
   $('cSave').onclick = function () {
     C.db = $('cDb').value.trim() || DEFAULT_DB; C.board = $('cBoard').value.trim().toLowerCase(); C.pw = $('cPw').value.trim();
     if (C.board && !/^[a-z0-9_-]{8,40}$/.test(C.board)) { toast('보드 이름은 영소문자 · 숫자 · _ · - 8~40자입니다', true); return; }
@@ -306,24 +320,36 @@ a { color: var(--blue); }
     MEMOS.forEach(function (m, i) {
       var d = document.createElement('div'); d.className = 'memo';
       d.innerHTML = '<span class="dot" title="색 바꾸기" style="background:' + COLORS[m.color || 'blue'] + '"></span><textarea maxlength="300" placeholder="메모 내용">' + esc(m.text || '') + '</textarea>' +
-        '<div class="side"><div class="f"><label>보일 마지막 날</label><input type="date" value="' + esc(m.until || '') + '"></div></div><button class="del" title="지우기">×</button>';
+        '<div class="side"><div class="f"><label>보일 마지막 날</label><input type="date" value="' + esc(m.until || '') + '"></div></div><button class="del" title="이 메모를 일정판에서 지우기">지우기</button>';
       var ta = d.querySelector('textarea');
       ta.oninput = function () { m.text = ta.value; };
       ta.onkeydown = function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('mSend').onclick(); } };
       d.querySelector('.dot').onclick = function () { m.color = CN[(CN.indexOf(m.color || 'blue') + 1) % CN.length]; this.style.background = COLORS[m.color]; };
       d.querySelector('input').onchange = function (e) { m.until = e.target.value; };
-      d.querySelector('.del').onclick = function () { MEMOS.splice(i, 1); drawMemos(); };
+      d.querySelector('.del').onclick = function () {
+        var t = String(m.text || '').trim();
+        if (t && !confirm('이 메모를 지울까요? 일정판에서도 바로 지워집니다.\n\n' + t.slice(0, 60))) return;
+        MEMOS.splice(i, 1); drawMemos();
+        if (t) sendMemos('지웠습니다 — 일정판에서도 1분 안에 사라집니다');
+      };
       box.appendChild(d);
     });
   }
   $('mAdd').onclick = function () { MEMOS.push({ text: '', color: 'blue', until: '' }); drawMemos(); var t = $('memoList').querySelectorAll('textarea'); t[t.length - 1].focus(); };
   function cleanMemo(m) { return { text: String(m.text || '').trim(), color: COLORS[m.color] ? m.color : 'blue', until: m.until || '' }; }
-  $('mSend').onclick = function () {
+  $('mClear').onclick = function () {
+    if (!MEMOS.length) { toast('지울 메모가 없습니다'); return; }
+    if (!confirm('메모 ' + MEMOS.length + '개를 모두 지울까요? 일정판에서도 바로 지워집니다.')) return;
+    MEMOS = []; drawMemos(); sendMemos('메모를 모두 지웠습니다');
+  };
+  function sendMemos(msg) { return doSend(msg); }
+  $('mSend').onclick = function () { doSend('보냈습니다 — 일정판에 1분 안에 나옵니다'); };
+  function doSend(okMsg) {
     if (!ready()) { toast('먼저 위에서 연결하세요', true); return; }
     var items = MEMOS.map(function (m) { return { text: String(m.text || '').trim(), color: COLORS[m.color] ? m.color : 'blue', until: m.until || '' }; }).filter(function (m) { return m.text; });
     if (items.some(function (m) { return m.text.length > 300; })) { toast('메모 하나는 300자까지입니다', true); return; }
     $('mSend').disabled = true;
-    put('memo', MANUAL_OK ? { items: items, updatedAt: Date.now() } : { items: items, events: EV, updatedAt: Date.now() }).then(function () { MEMOS = items.map(function (m) { return Object.assign({}, m); }); drawMemos(); toast('보냈습니다 — 일정판에 1분 안에 나옵니다'); })
+    put('memo', MANUAL_OK ? { items: items, updatedAt: Date.now() } : { items: items, events: EV, updatedAt: Date.now() }).then(function () { MEMOS = items.map(function (m) { return Object.assign({}, m); }); drawMemos(); toast(okMsg); })
       .catch(function (e) { toast(e.message, true); }).then(function () { $('mSend').disabled = false; });
   };
 
