@@ -409,3 +409,12 @@ body.unlocked .ft-btn.lock { color: #03b26c; }
 .card-r button, .lk-b { padding: 8px 12px; border-radius: 10px; background: var(--card); font-weight: 700; color: var(--t2); font-size: 15px; }
 .lk-b { background: var(--bg); }
 .help code { font-size: 12px; background: var(--bg); padding: 2px 6px; border-radius: 6px; user-select: all; }
+
+/* 내 이름 칩 */
+.names { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+.names .nm { display: inline-flex; align-items: center; background: var(--bg); border-radius: 999px; padding: 0 4px 0 0; }
+.names .nm button { padding: 9px 14px; font-size: 16px; font-weight: 700; color: var(--t2); border-radius: 999px; }
+.names .nm b { padding: 6px 8px; color: var(--t4); cursor: pointer; font-size: 16px; }
+.names .nm.on { background: var(--blue); }
+.names .nm.on button, .names .nm.on b { color: #fff; }
+.row2 { display: grid; grid-template-columns: 1fr auto; gap: 8px; }

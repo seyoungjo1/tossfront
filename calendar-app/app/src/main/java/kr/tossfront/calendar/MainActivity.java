@@ -408,13 +408,17 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** The board's sleep hours: LockService brings the board back (locked) when the sleep hour starts. from == to: off. */
+        @JavascriptInterface
+        public void setSleepHours(final int from, final int to) { LockService.sleepAt(MainActivity.this, from, to); }
+
         /** Unlocked: step aside like a lock screen (what was behind it shows), and come back locked after `minutes`. */
         @JavascriptInterface
         public void dismiss(final int minutes) {
             runOnUiThread(() -> {
                 dismissing = true;
                 try { stopLockTask(); } catch (Exception ignored) { }
-                LockService.later(MainActivity.this, Math.max(1, minutes) * 60_000L);
+                if (minutes > 0) LockService.later(MainActivity.this, minutes * 60_000L);   // 0 = 시간 제한 없음 (화면이 꺼지거나 절전 시각에 다시 뜬다)
                 moveTaskToBack(true);
             });
         }

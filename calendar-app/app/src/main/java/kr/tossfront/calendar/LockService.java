@@ -49,6 +49,26 @@ public class LockService extends Service {
 
     static void cancel(Context c) { call(c, ACTION_CANCEL, 0); }
 
+    /** At the start of the board's sleep hours, bring it back locked (from == to: off). */
+    static void sleepAt(Context c, int from, int to) {
+        sleepFrom = from; sleepTo = to;
+        final LockService s = inst;
+        if (s != null) s.handler.post(s::armSleep);
+    }
+
+    private static volatile int sleepFrom = -1, sleepTo = -1;
+    private final Runnable sleepStart = () -> { if (!visible) show(true); armSleep(); };
+
+    private void armSleep() {
+        handler.removeCallbacks(sleepStart);
+        if (sleepFrom < 0 || sleepFrom == sleepTo) return;
+        java.util.Calendar n = java.util.Calendar.getInstance(), at = (java.util.Calendar) n.clone();
+        at.set(java.util.Calendar.HOUR_OF_DAY, sleepFrom); at.set(java.util.Calendar.MINUTE, 0);
+        at.set(java.util.Calendar.SECOND, 5); at.set(java.util.Calendar.MILLISECOND, 0);
+        if (!at.after(n)) at.add(java.util.Calendar.DAY_OF_MONTH, 1);
+        handler.postDelayed(sleepStart, at.getTimeInMillis() - n.getTimeInMillis());
+    }
+
     /** Bring it back now (it was left while locked). */
     static void showSoon(Context c) { call(c, ACTION_SHOW, 0); }
 
@@ -96,6 +116,7 @@ public class LockService extends Service {
         f.addAction(Intent.ACTION_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screen, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(screen, f);
+        armSleep();
     }
 
     @Override
@@ -130,6 +151,7 @@ public class LockService extends Service {
     public void onDestroy() {
         inst = null;
         handler.removeCallbacks(back);
+        handler.removeCallbacks(sleepStart);
         if (screen != null) try { unregisterReceiver(screen); } catch (Exception ignored) { }
         super.onDestroy();
     }
