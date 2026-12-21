@@ -149,7 +149,7 @@ a { color: var(--blue); }
   var C = {}; try { C = JSON.parse(localStorage.getItem(K) || '{}') || {}; } catch (e) { C = {}; }
   C.db = C.db || DEFAULT_DB;
   var COLORS = { blue: '#3182f6', red: '#f04452', orange: '#ff8a00', green: '#03b26c', purple: '#8b5cf6', gray: '#8b95a1' }, CN = Object.keys(COLORS);
-  var EV = [], MEMOS = [], editId = null, kind = '';
+  var EV = [], MEMOS = [], editId = null, kind = '', MANUAL_OK = true;
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
@@ -189,11 +189,14 @@ a { color: var(--blue); }
     $('cStatus').textContent = '불러오는 중…';
     Promise.all([get('manual').catch(function (e) { return { err: e }; }), get('memo').catch(function (e) { return { err: e }; }), get('calendarMeta').catch(function () { return null; })])
       .then(function (r) {
-        if (r[0] && r[0].err) throw r[0].err;
-        EV = arr(r[0] && r[0].items); MEMOS = arr(r[1] && r[1].items).map(function (m) { return Object.assign({}, m); });
+        // 메모가 읽히면 보드 이름은 맞다. 일정(manual)만 막히면 규칙에 그 자리가 없는 것 — 메모는 그대로 쓰게 한다
+        if (r[1] && r[1].err && r[0] && r[0].err) throw r[1].err;
+        MANUAL_OK = !(r[0] && r[0].err);
+        EV = MANUAL_OK ? arr(r[0] && r[0].items) : []; MEMOS = r[1] && r[1].err ? [] : arr(r[1] && r[1].items).map(function (m) { return Object.assign({}, m); });
         var meta = r[2];
-        $('cStatus').innerHTML = '<b>연결됨</b> · 넣은 일정 ' + EV.length + '건 · 메모 ' + MEMOS.length + '개' +
-          (meta && meta.checkedAt ? ' · 그룹웨어 일정 ' + (meta.count || 0) + '건 (PC 확인 ' + new Date(meta.checkedAt).toLocaleString('ko-KR') + ')' : '');
+        $('cStatus').innerHTML = '<b>연결됨</b> · 넣은 일정 ' + (MANUAL_OK ? EV.length + '건' : '<span style="color:var(--red)">못 읽음</span>') + ' · 메모 ' + MEMOS.length + '개' +
+          (meta && meta.checkedAt ? ' · 그룹웨어 일정 ' + (meta.count || 0) + '건 (PC 확인 ' + new Date(meta.checkedAt).toLocaleString('ko-KR') + ')' : '') +
+          (MANUAL_OK ? '' : '<br><span style="color:var(--red);font-weight:700">Firebase 규칙에 \'manual\'(직접 넣은 일정) 자리가 없습니다.</span> 콘솔 → Realtime Database → 규칙을 저장소의 firebase/database.rules.json 최신본으로 바꿔 게시하면 일정도 넣을 수 있습니다. 메모는 지금도 됩니다.');
         drawEv(); drawMemos();
       }).catch(function (e) { $('cStatus').textContent = '불러오지 못했습니다: ' + e.message; });
   }
