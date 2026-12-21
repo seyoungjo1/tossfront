@@ -1,0 +1,61 @@
+# tools/sunmi-extract: the PC tool that pulls the stock Sunmi payment service out of a full eMMC backup.
+# Linux builds a fake backup with the real layout (GPT -> super/liblp -> ext4); Windows runs the .bat exactly as a user would.
+name: sunmi-extract
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "tools/sunmi-extract/**"
+      - ".github/workflows/sunmi-extract.yml"
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 tools/sunmi-extract/test/make_fake_backup.py fx
+      - name: Linux run
+        run: python3 -I tools/sunmi-extract/extract_sunmi.py fx/emmc.img fx/out.zip && python3 tools/sunmi-extract/test/check_zip.py fx/out.zip fx/expected.json
+      - uses: actions/upload-artifact@v4
+        with: { name: fake-backup, path: "fx/emmc.img\nfx/expected.json" }
+  windows:
+    needs: fixture
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/download-artifact@v4
+        with: { name: fake-backup, path: fx }
+      - name: Put the backup where the installer keeps its Windows copy
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force C:\tfdeck\ab326-backup | Out-Null
+          Copy-Item fx\emmc.img C:\tfdeck\ab326-backup\emmc.img
+      - name: Double-click equivalent (pause answered)
+        shell: cmd
+        run: echo.| tools\sunmi-extract\Extract-Sunmi-Pay.bat
+      - name: Zip on the Desktop with the right files
+        shell: pwsh
+        run: |
+          $desk = [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)
+          $zip = Join-Path $desk 'sunmi-pay.zip'
+          if (-not (Test-Path $zip)) { throw "no zip at $zip" }
+          python tools/sunmi-extract/test/check_zip.py $zip fx/expected.json
+          if ($LASTEXITCODE -ne 0) { throw 'zip content wrong' }
+          Remove-Item $zip
+      - name: Drag-and-drop path (emmc.img given as argument, from a folder with spaces)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force 'C:\tf test\백업' | Out-Null
+          Move-Item C:\tfdeck\ab326-backup\emmc.img 'C:\tf test\백업\emmc.img'
+          cmd /c "echo.| tools\sunmi-extract\Extract-Sunmi-Pay.bat ""C:\tf test\백업\emmc.img"""
+          $zip = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)) 'sunmi-pay.zip'
+          python tools/sunmi-extract/test/check_zip.py $zip fx/expected.json
+          if ($LASTEXITCODE -ne 0) { throw 'zip content wrong' }
+          Remove-Item $zip
+      - name: No backup anywhere -> clear message, no zip
+        shell: cmd
+        run: |
+          echo.| tools\sunmi-extract\Extract-Sunmi-Pay.bat > nb.txt 2>&1
+          type nb.txt
+          findstr /C:"No backup found" nb.txt
