@@ -84,13 +84,13 @@
   var LOC_WORD = /(회의실|룸|room|층|호실|센터|강당|본사|공장|사무실|zoom|teams|웹엑스|webex|온라인)/i;
 
   /* 분류(제목으로) — TV 대시보드 일정 화면(sample/자료/03_일정)과 같은 규칙·색 */
-  var CATS = [
-    { k: '휴가', re: /휴가|연차|반차|대체휴|휴무/, c: '#f04452' },
-    { k: '출장', re: /출장|방문|견학/, c: '#ff8a00' },
-    { k: '교육', re: /교육|세미나|워크숍|워크샵|HACCP|훈련/i, c: '#8b5cf6' },
+  var CATS = [                                         // 일정판의 제목 읽기 규칙(app.js KIND)과 같은 낱말 — 색 · 범례 · 꼬리표
+    { k: '휴가', re: /휴가|연차|반차|병역훈련|예비군/, c: '#f04452' },
+    { k: '출장', re: /출장/, c: '#ff8a00' },
+    { k: '교육', re: /교육|과정|연수|창혜원|세미나|아카데미|워크숍|워크샵/, c: '#8b5cf6' },
     { k: '기타', re: /./, c: '#3182f6' },
   ];
-  function catOf(s) { for (var i = 0; i < CATS.length; i++) if (CATS[i].re.test(s)) return CATS[i]; return CATS[3]; }
+  function catOf(s) { var order = [1, 0, 2, 3]; for (var i = 0; i < order.length; i++) if (CATS[order[i]].re.test(s)) return CATS[order[i]]; return CATS[3]; }
 
   /* 노츠 캘린더 뷰(CustomEventList) 칸 — TV 일정 화면이 쓰는 것과 같다:
    *   $144 시작 일시 · $146 끝 일시 · $147 제목 · $153 사람 · $Custom 장소('|'로 나뉨) · $Color 색('|' 앞)

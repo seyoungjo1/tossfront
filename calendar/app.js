@@ -80,7 +80,8 @@
     if (e.allDay) { var last = addDays(sp[1], -1); return md(sp[0]) + (sameDay(last, sp[0]) ? '' : ' ~ ' + md(last)) + ' · 종일'; }
     return md(e.start) + ' ' + hm(e.start) + (e.end && e.end > e.start ? ' ~ ' + (sameDay(e.start, e.end) ? '' : md(e.end) + ' ') + hm(e.end) : '');
   }
-  function who(e) { return e.people && e.people.length ? e.people.join(', ') : ''; }
+  // 작성자 칸은 '등록한 사람' 이지 일정의 주인공이 아니다 (대신 등록하는 일이 많다) → '등록 이름' 으로 보여 준다
+  function who(e) { return e.people && e.people.length ? '등록 ' + e.people.join(', ') : ''; }
 
   // ── 판 고르기 · 맞추기 ──
   var shift = [0, 0], W = 800, H = 1280;
@@ -348,7 +349,7 @@
      오전 · 오후  반차가 종일(04~20시)로 잘못 들어간 일이 많아, 제목에 오전/오후가 있으면 오전 = 13시까지 · 오후 = 13시부터로 보고
            적힌 시간이 그럴듯할 때(오전은 11~14시에 끝남 · 오후는 11~15시에 시작)만 그 시간을 쓴다.
      용무  제목에서 종류 단어 · 이름 · 괄호 · '_' 를 뺀 나머지 (예: 출장(조세영_종로 원가마감) → 종로 원가마감) */
-  var KIND = { trip: /출장/, leave: /휴가|연차|반차|병역훈련|예비군/, edu: /교육|과정|연수|창혜원|세미나|아카데미/ };
+  var KIND = { trip: /출장/, leave: /휴가|연차|반차|병역훈련|예비군/, edu: /교육|과정|연수|창혜원|세미나|아카데미|워크숍|워크샵/ };   // domino.js CATS 와 같게
   var KIND_NAME = { leave: '휴가', trip: '출장', edu: '교육' };
   var NOT_NAME = /^(오전|오후|반차|창혜원|휴가|출장|교육|연차|과정|참석|방문|점검|미팅|회의|공장|센터|본사|사업장|업체)$/;
   var NAMES = {};
