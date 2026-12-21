@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.NFC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
 
     <application
@@ -15,7 +17,7 @@
         android:theme="@style/Theme.Calendar"
         android:networkSecurityConfig="@xml/network">
 
-        <!-- 홈 앱으로도 고를 수 있게(HOME) — 홈 앱으로 지정하면 전원을 켜면 바로 이 화면이 뜬다 -->
+        <!-- 잠금 화면처럼 쓴다: 홈 앱이 아니다(홈 버튼은 원래 런처). 화면이 켜지면 LockService 가 맨 앞으로 띄운다 -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -27,12 +29,15 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
         </activity>
+
+        <service
+            android:name=".LockService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Lock screen: shows the calendar board when the screen turns on" />
+        </service>
 
         <receiver android:name=".AdminReceiver" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN">
             <meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin" />

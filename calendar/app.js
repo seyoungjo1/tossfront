@@ -882,10 +882,11 @@
       ('wakeLock' in navigator ? '지원됨' : '이 브라우저는 지원 안 함') + '). 늘 켜 두려면 APK 로 설치하세요.</div>';
     var i = appInfo();
     return '<label>앱 (버전 ' + esc(i.version || '?') + ')</label>' +
-      '<div class="help">켤 때 자동 시작: ' + (i.isHome ? '홈 앱으로 지정됨 ✓' : '홈 앱으로 지정하면 전원을 켜면 바로 이 화면이 뜹니다') +
-      (i.isHome ? '' : ' · 다른 앱 위에 표시: ' + (i.overlay ? '허용됨 ✓ (켤 때 자동으로 띄웁니다)' : '허용 안 됨')) +
-      '<br>화면은 앱이 켜 있는 동안 꺼지지 않습니다.</div>' +
-      '<div class="btns"><button id="aHome">홈 앱으로 지정</button><button id="aOverlay">다른 앱 위 표시</button><button id="aSys">안드로이드 설정</button></div>' +
+      '<div class="help">잠금 화면: 잠금을 켜면 전원을 켤 때 · 화면이 다시 켜질 때 · 풀림 시간이 끝날 때 일정판이 잠긴 채로 맨 위에 뜨고, ' +
+      '사원증 · PIN 으로 풀면 물러나서 원래 화면이 나옵니다 (● 버튼은 원래 런처).<br>다른 앱 위에 표시: ' +
+      (i.overlay ? '허용됨 ✓' : '<b style="color:#e17100">허용 필요</b> — 이게 있어야 일정판이 다시 맨 위에 뜹니다') +
+      '<br>화면은 일정판이 떠 있는 동안 꺼지지 않습니다.</div>' +
+      '<div class="btns"><button id="aOverlay">다른 앱 위 표시</button><button id="aSys">안드로이드 설정</button></div>' +
       lanSection();
   }
   function lanSection() {
@@ -899,7 +900,6 @@
   }
   function bindAppSection() {
     if (!APP) return;
-    $('aHome').addEventListener('click', function () { APP.openHomeSettings(); });
     $('aOverlay').addEventListener('click', function () { APP.openOverlaySettings(); });
     $('aSys').addEventListener('click', function () { APP.openSettings(); });
   }
@@ -911,7 +911,7 @@
   var KEY_LOCK = 'tfcal.lock';
   var L = (function () { try { return JSON.parse(localStorage.getItem(KEY_LOCK) || '{}') || {}; } catch (e) { return {}; } })();
   L.cards = L.cards || []; L.min = L.min || 5;
-  var unlockedUntil = 0, registering = null;
+  var unlockedUntil = 0, registering = null, lockScreenOn = null;
   function saveLock() { localStorage.setItem(KEY_LOCK, JSON.stringify(L)); }
   function sha(text) {
     if (window.crypto && crypto.subtle) {
@@ -933,6 +933,7 @@
     document.body.classList.toggle('unlocked', lockOn() && !locked);
     if (APP && APP.cardWait) { try { APP.cardWait(lockOn() || !!registering); } catch (e) { /* 무시 */ } }   // 잠금을 쓰면 늘 카드를 기다린다
     if (APP && APP.setLocked) { try { APP.setLocked(locked); } catch (e) { /* 무시 */ } }
+    if (APP && APP.lockScreen && lockScreenOn !== lockOn()) { lockScreenOn = lockOn(); try { APP.lockScreen(lockScreenOn); } catch (e) { /* 무시 */ } }
     var el = $('lockBtn');
     if (el) {
       el.hidden = !lockOn();
@@ -947,14 +948,16 @@
     unlockedUntil = Date.now() + Math.max(1, +L.min || 5) * 60000;
     syncLock();
     toast('🔓 ' + (who ? who + ' · ' : '') + (L.min || 5) + '분 동안 풀렸습니다');
-    if (pendingAfterUnlock) { var f = pendingAfterUnlock; pendingAfterUnlock = null; closeSheet(); f(); }
+    if (pendingAfterUnlock) { var f = pendingAfterUnlock; pendingAfterUnlock = null; closeSheet(); f(); return; }
+    // 잠금 화면처럼: 풀리면 물러나서 원래 보던 화면(런처 · 앱)이 나온다. 풀림 시간이 끝나거나 화면이 꺼졌다 켜지면 다시 잠긴 채로 뜬다
+    if (APP && APP.dismiss) setTimeout(function () { closeSheet(); APP.dismiss(Math.max(1, +L.min || 5)); }, 700);
   }
   function relock() { unlockedUntil = 0; syncLock(); }
   var pendingAfterUnlock = null;
   /* 잠겨 있으면 풀 때까지 기다렸다가 f 를 한다 (사원증 또는 PIN) */
   function withUnlock(f) {
-    if (!isLocked()) { f(); return; }
-    pendingAfterUnlock = f;
+    if (!isLocked()) { if (f) f(); return; }
+    pendingAfterUnlock = f || null;
     pinSheet('잠겨 있습니다', '사원증을 대거나 PIN 을 누르세요', function (pin) {
       return sha('tfcal-pin:' + pin).then(function (h) { if (h === L.pin) { unlock(''); return true; } return false; });
     });
@@ -1037,13 +1040,15 @@
     $('lkOn').addEventListener('change', function () {
       if (this.value && !L.pin) { this.value = ''; toast('먼저 PIN 을 등록하세요', true); return; }
       L.on = !!this.value; saveLock(); unlockedUntil = Date.now() + (+L.min || 5) * 60000; syncLock();
+      if (L.on && APP && !appInfo().overlay) setTimeout(function () { toast('잠금 화면으로 쓰려면 설정 → 앱 칸의 [다른 앱 위 표시] 를 허용하세요', true); }, 3200);
       toast(L.on ? '잠금을 켰습니다 — 지금부터 ' + (L.min || 5) + '분 뒤 잠깁니다' : '잠금을 껐습니다');
     });
     $('lkMin').addEventListener('change', function () { L.min = Math.max(1, Math.min(120, parseInt(this.value, 10) || 5)); saveLock(); });
     $('lkAdd').addEventListener('click', function () {
       if (!canReadCard()) { toast(nfcState() === 'off' ? 'NFC 를 먼저 켜세요' : '이 기기에서는 카드를 읽을 수 없습니다', true); return; }
       openSheet('<div class="pin"><div class="pin-ic card-wait">' + CARD_IC + '</div><h2>사원증 등록</h2><div class="sub">' +
-        (standReader() ? '등록할 사원증을 받침 앞쪽의 <b>대는 표시(📶)</b> 위에 대 주세요' : '등록할 사원증을 카드 리더에 대 주세요') + '<br>(삑 소리가 나면 읽은 것입니다)</div></div>');
+        (standReader() ? '등록할 사원증을 받침 앞쪽의 <b>대는 표시(📶)</b> 위에 대 주세요' : '등록할 사원증을 카드 리더에 대 주세요') + '<br>(삑 소리가 나면 읽은 것입니다)</div>' +
+        (standReader() ? '<pre class="cols" id="cardTrace" style="text-align:left;margin-top:14px;max-height:34vh">' + esc(TRACE.join('\n') || '받침 리더를 여는 중…') + '</pre>' : '') + '</div>');
       registering = function (h) {
         if (L.cards.some(function (c) { return c.h === h; })) { toast('이미 등록된 카드입니다', true); openSettings(); return; }
         var name = (prompt('이 카드의 이름 (예: 조세영 사원증)', (S.me || '') + ' 사원증') || '').trim() || '사원증';
@@ -1066,8 +1071,8 @@
   }
   var CARD_IC = '<svg viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg>';
   $('openSettings').addEventListener('click', function () { withUnlock(openSettings); });
-  $('lockBtn').addEventListener('click', function () { if (isLocked()) withUnlock(function () {}); else relock(); });
-  $('appsBtn').addEventListener('click', function () { withUnlock(function () { APP.openLauncher(); }); });
+  $('lockBtn').addEventListener('click', function () { if (isLocked()) withUnlock(null); else relock(); });   // 풀면 물러난다 (잠금 화면)
+  $('appsBtn').addEventListener('click', function () { withUnlock(function () { if (APP.dismiss) APP.dismiss(Math.max(1, +L.min || 5)); else APP.openLauncher(); }); });
   var MOON_IC = '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>';
   var SUN_IC = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>';
   $('themeBtn').addEventListener('click', function () { S.theme = isDark() ? 'light' : 'dark'; saveSettings(S); applyTheme(); });
@@ -1147,67 +1152,31 @@
   /* 앱(APK)인데 기본 홈으로 지정돼 있지 않으면 한 번 묻는다 — 지정하면 동그라미(홈) 단추를 눌러도 일정판으로 돌아오고, 켜면 바로 뜬다 */
   setTimeout(function () {
     if (!APP || !APP.info) return;
-    var i = appInfo(), last = +(localStorage.getItem('tfcal.homeAsk') || 0);
-    if (i.isHome || Date.now() - last < 12 * 3600000 || !$('sheet').hidden) return;
-    localStorage.setItem('tfcal.homeAsk', String(Date.now()));
-    openSheet('<div class="pin"><div class="pin-ic"><svg viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h12V9.5"/></svg></div>' +
-      '<h2>일정판을 기본 화면으로</h2><div class="sub">지정하면 동그라미(홈) 단추를 눌러도 일정판으로 돌아오고,<br>전원을 켜면 바로 일정판이 뜹니다.<br>다음 창에서 <b>오늘의 일정</b>을 고르세요.</div>' +
-      '<div class="form"><div class="btns"><button id="hLater">나중에</button><button class="primary" id="hSet">기본 화면으로 지정</button></div></div></div>');
+    var i = appInfo(), last = +(localStorage.getItem('tfcal.overlayAsk') || 0);
+    if (!lockOn() || i.overlay || Date.now() - last < 12 * 3600000 || !$('sheet').hidden) return;
+    localStorage.setItem('tfcal.overlayAsk', String(Date.now()));
+    openSheet('<div class="pin"><div class="pin-ic">' + LOCK_IC + '</div>' +
+      '<h2>잠금 화면으로 쓰려면</h2><div class="sub">화면이 다시 켜질 때 일정판이 맨 위에 뜨려면<br><b>다른 앱 위에 표시</b>를 허용해야 합니다.<br>다음 창에서 <b>오늘의 일정</b>을 켜 주세요.</div>' +
+      '<div class="form"><div class="btns"><button id="hLater">나중에</button><button class="primary" id="hSet">허용하러 가기</button></div></div></div>');
     $('hLater').addEventListener('click', closeSheet);
-    $('hSet').addEventListener('click', function () { closeSheet(); APP.openHomeSettings(); });
+    $('hSet').addEventListener('click', function () { closeSheet(); APP.openOverlaySettings(); });
   }, 4000);
   addEventListener('online', function () { poll(); weather(true); });
   if (!APP && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(function () { /* 무시 */ });
   }
-  /* 잠금 화면처럼: 위로 밀면 원래 쓰던 런처(메인 화면)로 넘어간다. 잠겨 있으면 사원증 · PIN 으로 먼저 푼다 */
-  (function () {
-    if (!(APP && APP.openLauncher)) return;
-    var hint = $('swipeHint'); hint.hidden = false;
-    var parts = function () { return [$('stage'), $('fs')]; };
-    var y0 = null, x0 = 0, t0 = 0, dy = 0;
-    function setY(v) { parts().forEach(function (el) { el.style.translate = v ? '0 ' + v + 'px' : ''; }); }   // translate 는 화면 맞춤 transform(scale) 과 따로 겹쳐진다
-    function back() {
-      document.body.classList.remove('swiping'); document.body.classList.add('swipe-back'); setY(0);
-      setTimeout(function () { document.body.classList.remove('swipe-back'); }, 300);
-    }
-    function go() {
-      document.body.classList.remove('swiping'); document.body.classList.add('swipe-out');
-      setTimeout(function () { APP.openLauncher(); }, 260);
-      setTimeout(function () { document.body.classList.remove('swipe-out'); setY(0); }, 1500);   // 돌아왔을 때 제자리
-    }
-    window.addEventListener('pointerdown', function (e) {
-      if (!$('sheet').hidden || !$('sleep').hidden || sleeping) { y0 = null; return; }
-      var sc = e.target.closest && e.target.closest('.rows');
-      if (sc && sc.scrollHeight > sc.clientHeight + 2) { y0 = null; return; }   // 스크롤되는 목록 안에서는 목록을 굴린다
-      y0 = e.clientY; x0 = e.clientX; t0 = Date.now(); dy = 0;
-    }, true);
-    window.addEventListener('pointermove', function (e) {
-      if (y0 == null) return;
-      dy = Math.min(0, e.clientY - y0);
-      if (dy < -12 && Math.abs(e.clientX - x0) < Math.abs(dy)) { document.body.classList.add('swiping'); setY(dy * (isLocked() ? 0.35 : 1)); }
-    }, true);
-    function end(e) {
-      if (y0 == null) return;
-      var fast = Date.now() - t0 < 600 && dy < -70, far = dy < -innerHeight * 0.18;
-      y0 = null;
-      if (!document.body.classList.contains('swiping')) return;
-      if (e.type === 'pointercancel' || !(fast || far)) { back(); return; }
-      if (isLocked()) { back(); withUnlock(function () { go(); }); return; }
-      go();
-    }
-    window.addEventListener('pointerup', end, true);
-    window.addEventListener('pointercancel', end, true);
-    // 손가락을 떼면 생기는 click 이 일정 · 날짜를 열지 않게
-    window.addEventListener('click', function (e) { if (Math.abs(dy) > 12) { e.stopPropagation(); e.preventDefault(); dy = 0; } }, true);
-  })();
-
+  var TRACE = [];
   window.TFCal = {
+    onCardTrace: function (t) {
+      TRACE.push(String(t)); if (TRACE.length > 14) TRACE.shift();
+      var el = $('cardTrace'); if (el) { el.textContent = TRACE.join('\n'); el.scrollTop = el.scrollHeight; }
+    },
     onCardNoId: function () { toast('카드를 감지했지만 번호를 읽지 못했습니다 — 다시 대 주세요', true); },
     onSpProbe: function (t) { if ($('spOut')) $('spOut').textContent = t; },
     reload: refresh, events: function () { return EVENTS; }, openEvent: openEvent, openDay: openDay, openSettings: openSettings,
     onCard: onCard,
-    resumed: function () { document.body.classList.remove('swipe-out', 'swiping'); [$('stage'), $('fs')].forEach(function (el) { el.style.translate = ''; }); syncLock(); },
+    resumed: function () { syncLock(); },
+    relock: function () { if (lockOn()) { closeSheet(); relock(); } },
     lanPush: function (name) {
       if (S.url) return;                                   // 일정판 주소(Firebase)를 쓰는 중이면 랜으로 받은 것은 쓰지 않는다
       if (name === 'calendar' && applyLan()) render();

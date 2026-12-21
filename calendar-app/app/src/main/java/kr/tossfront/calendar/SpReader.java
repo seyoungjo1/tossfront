@@ -23,6 +23,7 @@ final class SpReader implements Runnable {
     interface Callback {
         void card(String hex);        // identity bytes, lower-case hex
         void noId(String detail);     // a card answered but gave no identifying data
+        default void trace(String line) { }   // what the reader sees (shown while registering)
     }
 
     private static final int POLL = 0x02, ACTIVE = 0x03, POWER_ON = 0x04, POWER_OFF = 0x07, STATUS = 0x0A;
@@ -34,6 +35,9 @@ final class SpReader implements Runnable {
     private Thread thread;
     private FileDescriptor fd;
     private int seq;
+    private byte[] lastStatus, lastPoll;
+    private String lastSig = "";
+    private final long t0 = System.currentTimeMillis();
 
     SpReader(String path, Callback cb) { this.path = path; this.cb = cb; }
 
@@ -76,9 +80,14 @@ final class SpReader implements Runnable {
     private void watch() {
         String base = null;
         boolean present = false;
+        cb.trace("받침 리더 연결됨 — 대기 중");
         while (running) {
             String sig = signature();
-            if (sig == null) return;                        // link lost: reopen
+            if (sig == null) { cb.trace("받침 리더 대답 없음 — 다시 연결합니다"); return; }   // link lost: reopen
+            if (!sig.equals(lastSig)) {
+                lastSig = sig;
+                cb.trace(String.format(java.util.Locale.ROOT, "%.1f초 상태/찾기=%s · 찾기 %s", (System.currentTimeMillis() - t0) / 1000.0, sig, SpProbe.hex(lastPoll, 24)));
+            }
             if (base == null) {                             // learn the no-card answers
                 String again = signature();
                 if (again == null) return;
@@ -102,23 +111,39 @@ final class SpReader implements Runnable {
     private String signature() {
         byte[] s = cmd(STATUS), p = cmd(POLL);
         if (s == null || p == null) return null;
-        return code(s) + "/" + code(p);
+        lastStatus = s; lastPoll = p;
+        return code(s) + "/" + code(p) + "/" + extra(s).length + "/" + extra(p).length;
     }
 
     /** Reads the card's identity; returns null when neither call succeeded (no card). */
     private byte[] identify() {
         byte[] best = null;
         boolean answered = false;
-        for (int c : new int[]{ACTIVE, POWER_ON}) {
-            byte[] r = c == ACTIVE ? cmd(ACTIVE, 0) : cmd(POWER_ON, 0, 256);
-            if (r == null || code(r) < 0) continue;
-            answered = true;
+        // 1) the answers that just changed may already carry the card's data (poll first)
+        for (byte[] r : new byte[][]{lastPoll, lastStatus}) {
             byte[] data = extra(r);
-            if (data.length >= 4) { best = data; break; }
+            if (code(r) >= 0 && data.length >= 4) { best = data; cb.trace("번호: 찾기/상태 대답에서 " + data.length + "바이트"); break; }
         }
-        cmd(POWER_OFF);
-        if (best != null) { cb.card(hex(best)); return best; }
+        // 2) otherwise ask the card: activate (03), power on (04)
+        if (best == null) {
+            for (int c : new int[]{ACTIVE, POWER_ON}) {
+                byte[] r = c == ACTIVE ? cmd(ACTIVE, 0) : cmd(POWER_ON, 0, 256);
+                cb.trace((c == ACTIVE ? "활성화(03)" : "켜기(04)") + " → " + (r == null ? "대답 없음" : "결과=" + code(r) + " · " + SpProbe.hex(r, 24)));
+                if (r == null || code(r) < 0) continue;
+                answered = true;
+                byte[] data = extra(r);
+                if (data.length >= 4) { best = data; break; }
+            }
+            cmd(POWER_OFF);
+        }
+        if (best != null) {
+            byte[] uid = uid(best);
+            cb.trace("카드 번호(앞부분) " + hex(uid) + " · 전체 " + hex(best));
+            cb.card(hex(uid));
+            return best;
+        }
         if (answered) { cb.noId("카드가 대답했지만 번호가 없습니다"); return new byte[0]; }
+        cb.trace("카드 번호를 얻지 못함 — 지금 값을 '카드 없음' 으로 다시 배웁니다");
         return null;
     }
 
@@ -182,6 +207,19 @@ final class SpReader implements Runnable {
     static int code(byte[] p) {
         if (p == null || p.length < 8 || p[1] < 1 || (p[2] & 0xff) != 4 || p[3] != 0) return Integer.MIN_VALUE;
         return (p[4] & 0xff) | (p[5] & 0xff) << 8 | (p[6] & 0xff) << 16 | p[7] << 24;
+    }
+
+    /**
+     * Only the leading card number (UID) is used to register and unlock, so later bytes that change from read to read
+     * do not matter. If a length byte (4, 7 or 10 = UID sizes) leads the data, that many bytes follow it; otherwise the
+     * first 7 bytes (or all, if shorter).
+     */
+    static byte[] uid(byte[] d) {
+        for (int at = 0; at <= 1 && at < d.length; at++) {
+            int n = d[at] & 0xff;
+            if ((n == 4 || n == 7 || n == 10) && d.length >= at + 1 + n) return java.util.Arrays.copyOfRange(d, at + 1, at + 1 + n);
+        }
+        return java.util.Arrays.copyOf(d, Math.min(7, d.length));
     }
 
     /** All arguments after the result, concatenated (the card's UID / ATS / ATR). */

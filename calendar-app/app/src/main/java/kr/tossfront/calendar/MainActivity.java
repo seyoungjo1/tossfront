@@ -72,6 +72,9 @@ public class MainActivity extends Activity {
             if (sp != null && sp.isRunning()) return;
             sp = new SpReader(SP_PATH, new SpReader.Callback() {
                 @Override public void card(String hex) { deliverCard(hex); }
+                @Override public void trace(String line) {
+                    runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.TFCal && TFCal.onCardTrace && TFCal.onCardTrace(" + JSONObject.quote(line) + ")", null); });
+                }
                 @Override public void noId(String detail) {
                     runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.TFCal && TFCal.onCardNoId && TFCal.onCardNoId(" + JSONObject.quote(detail) + ")", null); });
                 }
@@ -254,6 +257,24 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) hideBars(); }
+    // ── 잠금 화면 ── 홈 앱이 아니다. 풀면 스스로 물러나고(dismiss), 화면이 꺼졌다 켜지거나 풀림 시간이 끝나면 LockService 가 다시 앞으로 띄운다
+    private boolean dismissing;
+
+    @Override protected void onStart() { super.onStart(); LockService.visible = true; LockService.cancel(this); dismissing = false; }
+
+    @Override protected void onStop() {
+        LockService.visible = false;
+        if (lockedState && !dismissing && !isFinishing()) LockService.showSoon(this);   // 잠긴 채로 홈 · 최근 앱으로 빠져나가면 다시 앞으로
+        super.onStop();
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getBooleanExtra(LockService.EXTRA_RELOCK, false) && web != null)
+            web.evaluateJavascript("window.TFCal && TFCal.relock && TFCal.relock()", null);
+    }
+
     @Override protected void onResume() {
         super.onResume(); web.onResume(); web.resumeTimers(); hideBars(); readerMode(); applyLockTask();
         web.evaluateJavascript("window.TFCal && TFCal.resumed && TFCal.resumed()", null);
@@ -364,6 +385,26 @@ public class MainActivity extends Activity {
                     readerMode();
                 });
             }, "sp-probe").start();
+        }
+
+        /** Lock screen on/off (lock enabled with a PIN). On: keep LockService running so the board comes back on screen-on. */
+        @JavascriptInterface
+        public void lockScreen(final boolean on) {
+            runOnUiThread(() -> {
+                if (on) LockService.start(MainActivity.this);
+                else stopService(new Intent(MainActivity.this, LockService.class));
+            });
+        }
+
+        /** Unlocked: step aside like a lock screen (what was behind it shows), and come back locked after `minutes`. */
+        @JavascriptInterface
+        public void dismiss(final int minutes) {
+            runOnUiThread(() -> {
+                dismissing = true;
+                try { stopLockTask(); } catch (Exception ignored) { }
+                LockService.later(MainActivity.this, Math.max(1, minutes) * 60_000L);
+                moveTaskToBack(true);
+            });
         }
 
         /** Stand card reader: "ok" when this app can use it, "none" otherwise. */

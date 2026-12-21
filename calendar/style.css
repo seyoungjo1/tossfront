@@ -408,13 +408,3 @@ body.unlocked .ft-btn.lock { color: #03b26c; }
 .card-r button, .lk-b { padding: 8px 12px; border-radius: 10px; background: var(--card); font-weight: 700; color: var(--t2); font-size: 15px; }
 .lk-b { background: var(--bg); }
 .help code { font-size: 12px; background: var(--bg); padding: 2px 6px; border-radius: 6px; user-select: all; }
-
-/* 잠금 화면처럼: 위로 밀면 원래 런처로 */
-.swiping #stage, .swiping .fs { transition: none !important; }
-.swipe-out #stage, .swipe-out .fs { transition: translate .28s cubic-bezier(.4,0,1,1), opacity .28s; translate: 0 -100vh !important; opacity: 0; }
-.swipe-back #stage, .swipe-back .fs { transition: translate .25s cubic-bezier(.2,.8,.2,1); }
-.swipe-hint { position: fixed; left: 50%; bottom: 6px; transform: translateX(-50%); z-index: 90; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }
-.swipe-hint i { width: 120px; height: 5px; border-radius: 3px; background: var(--t3, #8b95a1); opacity: .45; }
-.swipe-hint span { font-size: 12px; color: var(--t4, #b0b8c1); font-weight: 600; }
-.fs:not([hidden]) ~ .swipe-hint i { background: #fff; opacity: .6; }
-.fs:not([hidden]) ~ .swipe-hint span { color: rgba(255,255,255,.75); }
