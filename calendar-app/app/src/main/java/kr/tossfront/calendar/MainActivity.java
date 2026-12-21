@@ -222,18 +222,29 @@ public class MainActivity extends Activity {
         setContentView(web);
         hideBars();
         // ◀ ● ■ 버튼 줄이 (가장자리 밀기 · 창 · 키보드로) 나오면 다시 숨긴다 — 잠겨 있으면 0.3초, 풀려 있으면 3초 뒤
-        if (Build.VERSION.SDK_INT >= 30) {
-            web.setOnApplyWindowInsetsListener((v, insets) -> {
-                if (insets.isVisible(WindowInsets.Type.navigationBars()) || insets.isVisible(WindowInsets.Type.statusBars())) {
-                    v.removeCallbacks(rehide);
-                    v.postDelayed(rehide, lockedState ? 300 : 3000);   // 잠겨 있으면 바로, 풀려 있으면 버튼을 쓸 수 있게 몇 초
-                }
-                return v.onApplyWindowInsets(insets);
-            });
-        }
     }
 
-    private final Runnable rehide = this::hideBars;
+    // ── ◀ ● ■ 버튼 줄 ── 0.25초마다 보고, 나와 있으면 숨긴다: 잠겼거나 전용 화면(잠금 꺼짐)이면 바로, 풀려 있으면 3초 뒤
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    private long barsSince;
+    private final Runnable barWatch = new Runnable() {
+        @Override public void run() {
+            if (barsShowing()) {
+                long now = android.os.SystemClock.uptimeMillis();
+                if (barsSince == 0) barsSince = now;
+                if (lockedState || kiosk || now - barsSince >= 3000) { hideBars(); barsSince = 0; }
+            } else {
+                barsSince = 0;
+            }
+            ui.postDelayed(this, 250);
+        }
+    };
+
+    private boolean barsShowing() {
+        if (Build.VERSION.SDK_INT < 30) return false;
+        WindowInsets w = getWindow().getDecorView().getRootWindowInsets();
+        return w != null && (w.isVisible(WindowInsets.Type.navigationBars()) || w.isVisible(WindowInsets.Type.statusBars()));
+    }
 
     private static WebResourceResponse notFound() {
         WebResourceResponse r = new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
@@ -259,7 +270,10 @@ public class MainActivity extends Activity {
             WindowInsetsController c = getWindow().getInsetsController();
             if (c != null) {
                 c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                // 'transient' bars never tell the app they are showing, so they could not be hidden fast.
+                // With the default behaviour a swipe really shows them (insets change) and we hide them again ourselves.
+                c.setSystemBarsBehavior(Build.VERSION.SDK_INT >= 31 ? WindowInsetsController.BEHAVIOR_DEFAULT
+                        : WindowInsetsController.BEHAVIOR_SHOW_BARS_BY_SWIPE);
             }
         } else {
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
@@ -271,12 +285,15 @@ public class MainActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) hideBars(); }
     // ── 잠금 화면 ── 홈 앱이 아니다. 풀면 스스로 물러나고(dismiss), 화면이 꺼졌다 켜지거나 풀림 시간이 끝나면 LockService 가 다시 앞으로 띄운다
     private boolean dismissing;
+    /** Lock is off: the board is a dedicated always-on screen — leaving with ◀ ● ■ brings it straight back. */
+    private volatile boolean kiosk;
 
     @Override protected void onStart() { super.onStart(); LockService.visible = true; LockService.cancel(this); dismissing = false; }
 
     @Override protected void onStop() {
         LockService.visible = false;
-        if (lockedState && !dismissing && !isFinishing()) LockService.showSoon(this);   // 잠긴 채로 홈 · 최근 앱으로 빠져나가면 다시 앞으로
+        // 잠긴 채로, 또는 전용 화면(잠금 꺼짐)에서 ◀ ● ■ 로 빠져나가면 바로 다시 앞으로. 일정판이 직접 연 설정 · 런처는 예외(dismissing)
+        if ((lockedState || kiosk) && !dismissing && !isFinishing()) LockService.showSoon(this);
         super.onStop();
     }
 
@@ -289,9 +306,10 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume(); web.onResume(); web.resumeTimers(); hideBars(); readerMode(); applyLockTask();
+        ui.removeCallbacks(barWatch); ui.post(barWatch);
         web.evaluateJavascript("window.TFCal && TFCal.resumed && TFCal.resumed()", null);
     }
-    @Override protected void onPause() { if (sp != null) { sp.stop(); sp = null; } if (nfc != null) try { nfc.disableReaderMode(this); } catch (Exception ignored) { } web.onPause(); super.onPause(); }
+    @Override protected void onPause() { ui.removeCallbacks(barWatch); if (sp != null) { sp.stop(); sp = null; } if (nfc != null) try { nfc.disableReaderMode(this); } catch (Exception ignored) { } web.onPause(); super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
     @Override protected void onDestroy() { if (lan != null) lan.stop(); if (web != null) web.destroy(); super.onDestroy(); }
 
@@ -309,6 +327,7 @@ public class MainActivity extends Activity {
     }
 
     private void start(Intent i) {
+        dismissing = true;                                   // 일정판이 직접 연 화면: 다시 끌어오지 않는다
         try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
         catch (ActivityNotFoundException | SecurityException e) {
             try { startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { }
@@ -364,7 +383,7 @@ public class MainActivity extends Activity {
                 if (Build.VERSION.SDK_INT >= 29) {
                     RoleManager rm = getSystemService(RoleManager.class);
                     if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
-                        try { startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 1); return; } catch (Exception ignored) { }
+                        try { dismissing = true; startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 1); return; } catch (Exception ignored) { }
                     }
                 }
                 start(new Intent(Settings.ACTION_HOME_SETTINGS));
@@ -398,6 +417,10 @@ public class MainActivity extends Activity {
                 });
             }, "sp-probe").start();
         }
+
+        /** Lock off → dedicated always-on board (leaving brings it back). */
+        @JavascriptInterface
+        public void setKiosk(final boolean on) { kiosk = on; }
 
         /** Lock screen on/off (lock enabled with a PIN). On: keep LockService running so the board comes back on screen-on. */
         @JavascriptInterface
@@ -457,6 +480,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void openLauncher() {
             runOnUiThread(() -> {
+                dismissing = true;
                 try { stopLockTask(); } catch (Exception ignored) { }
                 Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
                 List<ResolveInfo> list = getPackageManager().queryIntentActivities(home, 0);

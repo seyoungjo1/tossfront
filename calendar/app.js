@@ -985,6 +985,7 @@
     document.body.classList.toggle('unlocked', lockOn() && !locked);
     if (APP && APP.cardWait) { try { APP.cardWait(lockOn() || !!registering); } catch (e) { /* 무시 */ } }   // 잠금을 쓰면 늘 카드를 기다린다
     if (APP && APP.setLocked) { try { APP.setLocked(locked); } catch (e) { /* 무시 */ } }
+    if (APP && APP.setKiosk) { try { APP.setKiosk(!lockOn()); } catch (e) { /* 무시 */ } }   // 잠금을 끄면 일정판 전용 화면: ◀ ● ■ 로 나가도 다시 뜬다
     // 화면이 꺼질 때 · 절전 시각에 일정판을 앞으로 (잠금을 안 켰어도). 잠금이 켜져 있으면 잠긴 채로 뜬다
     if (APP && APP.lockScreen && lockScreenOn !== true) { lockScreenOn = true; try { APP.lockScreen(true); } catch (e) { /* 무시 */ } }
     if (APP && APP.setSleepHours && lockScreenOn) { try { APP.setSleepHours(+S.dimFrom, +S.dimTo); } catch (e) { /* 무시 */ } }

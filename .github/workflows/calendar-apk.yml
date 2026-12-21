@@ -71,7 +71,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -skin 800x1280
-          script: bash calendar-app/ci/emu-check.sh calendar-app/app/build/outputs/apk/debug/app-debug.apk out
+          script: bash calendar-app/ci/emu-check.sh calendar-app/app/build/outputs/apk/debug/app-debug.apk out && bash calendar-app/ci/emu-kiosk.sh out
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: calendar-apk-check, path: "out\ncalendar-app/app/build/outputs/apk/debug/app-debug.apk", if-no-files-found: ignore }
