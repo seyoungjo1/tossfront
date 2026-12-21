@@ -28,10 +28,22 @@ final class SpReader implements Runnable {
 
     private static final int POLL = 0x02, ACTIVE = 0x03, POWER_ON = 0x04, POWER_OFF = 0x07, STATUS = 0x0A;
     private static final String RF = "SCCL0";
-    /** Card-type values to try for 03/04 (Sunmi: MAG 1, IC 2, NFC 4, MIFARE 8, PSAM 16, FELICA 64, MIFARE_PLUS 128, DESFIRE 256). */
-    private static final int[] TYPES = {4, 8, 12, 2, 1, 16, 64, 128, 256, 0};
-    /** The type value / command that returned a card number last time (kept for this app run). */
-    private static volatile int goodType = -1, goodCmd = ACTIVE;
+    /** SP device names for contactless cards, from the Sunmi SDK (AidlConstants.CardType). */
+    private static final String[] DEVICES = {"Mifare", "SCCL0", "Desfire", "MPLUS", "Felica"};
+    /** The device name that returned a card number last time (kept for this app run). */
+    private static volatile String goodDev;
+
+    /** The SDK card-type bit for a device name. */
+    private static int typeBit(String dev) {
+        switch (dev) {
+            case "SCCL0": return 1 << 2;
+            case "Mifare": return 1 << 3;
+            case "Felica": return 1 << 5;
+            case "MPLUS": return 1 << 7;
+            case "Desfire": return 1 << 8;
+            default: return 0;
+        }
+    }
 
     private final String path;
     private final Callback cb;
@@ -128,28 +140,31 @@ final class SpReader implements Runnable {
             byte[] data = extra(r);
             if (code(r) >= 0 && data.length >= 4) { best = data; cb.trace("번호: 찾기/상태 대답에서 " + data.length + "바이트"); break; }
         }
-        // 2) otherwise ask the card: activate (03) / power on (04) with a card-type value.
-        //    0 gave -12520 on the device; Sunmi card types are bits (NFC 4, MIFARE 8, IC 2, MAG 1, ...).
+        // 2) otherwise open the card under each SP device name the Sunmi SDK uses for contactless cards
+        //    (AidlConstants.CardType: NFC "SCCL0", MIFARE "Mifare", DESFIRE "Desfire", MIFARE_PLUS "MPLUS", FELICA "Felica").
+        //    On the device "SCCL0" detects the badge (poll 0) but cannot open it (-12520): a MIFARE badge is not ISO 14443-4.
         if (best == null) {
-            StringBuilder t03 = new StringBuilder("활성화(03) 종류→결과:"), t04 = new StringBuilder("켜기(04) 종류→결과:");
-            int[] order = TYPES.clone();
-            if (goodType >= 0) { order = new int[TYPES.length + 1]; order[0] = goodType; System.arraycopy(TYPES, 0, order, 1, TYPES.length); }
+            String[] order = DEVICES;
+            if (goodDev != null) { order = new String[DEVICES.length + 1]; order[0] = goodDev; System.arraycopy(DEVICES, 0, order, 1, DEVICES.length); }
             outer:
-            for (int t : order) {
-                for (int c : new int[]{ACTIVE, POWER_ON}) {
-                    if (goodType >= 0 && t == goodType && c != goodCmd) continue;
-                    byte[] r = c == ACTIVE ? cmd(ACTIVE, t) : cmd(POWER_ON, t, 256);
+            for (String dev : order) {
+                StringBuilder t = new StringBuilder(dev + ":");
+                for (int k = 0; k < 4; k++) {
+                    byte[] r;
+                    String what;
+                    if (k == 0) { r = cmdOn(dev, POLL); what = "찾기"; }
+                    else if (k == 1) { r = cmdOn(dev, ACTIVE, 0); what = "활성화"; }
+                    else if (k == 2) { r = cmdOn(dev, ACTIVE, typeBit(dev)); what = "활성화" + typeBit(dev); }
+                    else { r = cmdOn(dev, POWER_ON, 0, 256); what = "켜기"; }
                     int rc = code(r);
-                    (c == ACTIVE ? t03 : t04).append(' ').append(t).append('→').append(r == null ? "없음" : String.valueOf(rc));
-                    if (r == null || rc < 0) { if (rc != -12520) cmd(POLL); continue; }   // re-arm after an error
-                    answered = true;
                     byte[] data = extra(r);
-                    if (data.length >= 4) { best = data; goodType = t; goodCmd = c; (c == ACTIVE ? t03 : t04).append(" ✓"); break outer; }
+                    t.append(' ').append(what).append('=').append(r == null ? "없음" : String.valueOf(rc)).append(data.length > 0 ? "+" + data.length + "B" : "");
+                    if (r != null && rc >= 0) answered = true;
+                    if (r != null && rc >= 0 && data.length >= 4) { best = data; goodDev = dev; t.append(" ✓"); cb.trace(t.toString()); break outer; }
                 }
+                cb.trace(t.toString());
+                cmdOn(dev, POWER_OFF);
             }
-            cb.trace(t03.toString());
-            cb.trace(t04.toString());
-            cmd(POWER_OFF);
         }
         if (best != null) {
             byte[] uid = uid(best);
@@ -190,10 +205,13 @@ final class SpReader implements Runnable {
     }
 
     /** Sends one group-0x12 card command for the RF device (SCCL0 is added here; args are int32 only) and returns the reply payload, or null. */
-    private byte[] cmd(int c, Object... args) {
+    private byte[] cmd(int c, Object... args) { return cmdOn(RF, c, args); }
+
+    /** Same, for another SP device name (Sunmi SDK CardType: NFC "SCCL0", MIFARE "Mifare", DESFIRE "Desfire", ...). */
+    private byte[] cmdOn(String device, int c, Object... args) {
         ByteArrayOutputStream pl = new ByteArrayOutputStream();
         pl.write(args.length + 1);
-        byte[] dev = (RF + "\0").getBytes(StandardCharsets.US_ASCII);
+        byte[] dev = (device + "\0").getBytes(StandardCharsets.US_ASCII);
         pl.write(dev.length); pl.write(0); pl.write(dev, 0, dev.length);
         for (Object a : args) {
             int n = (Integer) a;
