@@ -1175,7 +1175,7 @@
     onSpProbe: function (t) { if ($('spOut')) $('spOut').textContent = t; },
     reload: refresh, events: function () { return EVENTS; }, openEvent: openEvent, openDay: openDay, openSettings: openSettings,
     onCard: onCard,
-    resumed: function () { syncLock(); },
+    resumed: function () { lockScreenOn = null; syncLock(); },   // 돌아올 때마다 잠금 화면 서비스를 다시 맞춘다 (권한을 방금 켰을 수 있다)
     relock: function () { if (lockOn()) { closeSheet(); relock(); } },
     lanPush: function (name) {
       if (S.url) return;                                   // 일정판 주소(Firebase)를 쓰는 중이면 랜으로 받은 것은 쓰지 않는다
