@@ -106,6 +106,8 @@
     var now = new Date();
     $('time').textContent = hm(now);
     if (!$('fs').hidden) $('fsTime').textContent = hm(now);
+    if (document.hidden) lastTouch = Date.now();     // 일정판이 안 보이는 동안(다른 앱)은 자동 잠금 시간을 세지 않는다
+    else if (lockOn() && unlocked && Date.now() - lastTouch >= Math.max(1, +L.min || 5) * 60000) { closeSheet(); relock(); }   // 일정판에서 N분 동안 안 만지면 잠금
     if (lockOn() && now.getSeconds() === 0 || document.body.classList.contains('locked') !== isLocked()) syncLock();
     else if (peekUntil && Date.now() >= peekUntil) { peekUntil = 0; renderBanner(); }
     var h = now.getHours(), f = +S.dimFrom, t = +S.dimTo;
@@ -957,7 +959,9 @@
      카드 번호 · PIN 원문은 저장하지 않고 SHA-256 값만 이 기기에 둔다. 완전 잠금(기기 관리자)이면 잠긴 동안 앱을 못 빠져나간다. */
   var KEY_LOCK = 'tfcal.lock';
   var L = (function () { try { return JSON.parse(localStorage.getItem(KEY_LOCK) || '{}') || {}; } catch (e) { return {}; } })();
-  L.cards = L.cards || [];
+  L.cards = L.cards || []; L.min = L.min || 5;
+  var lastTouch = Date.now();                     // 자동 잠금: 일정판을 마지막으로 만진 때 (다른 앱에 있던 시간은 세지 않는다)
+  window.addEventListener('pointerdown', function () { lastTouch = Date.now(); }, true);
   // 잠금 화면: 한 번 풀면 화면이 꺼지거나(기기) 일정판이 절전에 들어갈 때까지 풀린 채로 둔다 (시간 제한 없음)
   var unlocked = false, registering = null, lockScreenOn = null;
   function saveLock() { localStorage.setItem(KEY_LOCK, JSON.stringify(L)); }
@@ -996,7 +1000,9 @@
   function unlock(who, leave) {   // leave: 사원증으로 풀면 메인 화면(원래 런처)으로 넘어간다
     unlocked = true;
     syncLock();
-    toast('🔓 ' + (who ? who + ' · ' : '') + '풀렸습니다 — 화면이 꺼지거나 절전에 들어가면 다시 잠깁니다');
+    lastTouch = Date.now();
+    toast('🔓 ' + (who ? who + ' · ' : '') + '풀렸습니다');
+    if (!pendingAfterUnlock) closeSheet();          // PIN 숫자판 · 사원증 등록 창을 닫는다
     if (pendingAfterUnlock) { var f = pendingAfterUnlock; pendingAfterUnlock = null; closeSheet(); f(); return; }
     // PIN 으로 풀면 일정판에 그대로, 사원증으로 풀면 메인 화면으로. 화면이 꺼지거나 절전에 들어가면 다시 잠긴다
     if (leave && APP && APP.dismiss) setTimeout(function () { closeSheet(); APP.dismiss(0); }, 700);
@@ -1061,8 +1067,8 @@
       off: '<b style="color:#e17100">꺼짐</b> — 아래 [NFC 켜기] 로 켜세요', on: '<b style="color:var(--green,#03b26c)">켜짐</b> — 카드를 읽을 수 있습니다' }[n];
     return '<label>잠금 (사원증 · PIN)</label><div class="help">카드 리더: ' + nfcTxt + (APP ? ' · 카메라 ' + (cam >= 0 ? cam + '개' : '?') : ' · 브라우저에서는 카드를 읽을 수 없습니다') + '</div>' +
       '<div class="row3"><select id="lkOn"><option value="">잠금 끔</option><option value="1"' + (L.on ? ' selected' : '') + '>잠금 켬</option></select>' +
-      '<button class="lk-b" id="lkPin">' + (L.pin ? 'PIN 바꾸기' : 'PIN 등록') + '</button></div>' +
-      '<div class="help">잠금을 켜려면 PIN 을 먼저 등록하세요. 한 번 풀면 기기 화면이 꺼지거나 일정판이 절전(' + (+S.dimFrom) + '시~' + (+S.dimTo) + '시)에 들어갈 때까지 풀려 있습니다. 잠긴 동안에는 [설정] · 다른 앱에 사원증이나 PIN 이 필요합니다.</div>' +
+      '<input id="lkMin" type="number" min="1" max="120" value="' + esc(L.min) + '" title="자동 잠금(분)"><button class="lk-b" id="lkPin">' + (L.pin ? 'PIN 바꾸기' : 'PIN 등록') + '</button></div>' +
+      '<div class="help">가운데: 자동 잠금(분) — 풀린 뒤 <b>일정판을 이만큼 안 만지면</b> 잠깁니다. 다른 앱을 쓰는 동안은 세지 않고, 일정판으로 돌아오면 다시 셉니다. 기기 화면이 꺼지거나 절전(' + (+S.dimFrom) + '시~' + (+S.dimTo) + '시)에 들어가면 바로 잠깁니다. 잠금을 켜려면 PIN 을 먼저 등록하세요.</div>' +
       '<div class="cards">' + (L.cards.length ? L.cards.map(function (c, i) {
         return '<div class="card-r"><span>💳 ' + esc(c.name) + '</span><small>' + esc(c.at || '') + '</small><button data-del="' + i + '">지우기</button></div>'; }).join('') : '<div class="help">등록한 사원증이 없습니다</div>') + '</div>' +
       '<div class="btns" style="margin-top:10px"><button id="lkAdd">사원증 등록</button>' + (n === 'off' ? '<button id="lkNfc">NFC 켜기</button>' : '') +
@@ -1088,11 +1094,12 @@
         return true;
       });
     });
+    $('lkMin').addEventListener('change', function () { L.min = Math.max(1, Math.min(120, parseInt(this.value, 10) || 5)); saveLock(); });
     $('lkOn').addEventListener('change', function () {
       if (this.value && !L.pin) { this.value = ''; toast('먼저 PIN 을 등록하세요', true); return; }
       L.on = !!this.value; saveLock(); unlocked = true; syncLock();
       if (L.on && APP && !appInfo().overlay) setTimeout(function () { toast('잠금 화면으로 쓰려면 설정 → 앱 칸의 [다른 앱 위 표시] 를 허용하세요', true); }, 3200);
-      toast(L.on ? '잠금을 켰습니다 — 화면이 꺼지거나 절전에 들어가면 잠깁니다' : '잠금을 껐습니다');
+      toast(L.on ? '잠금을 켰습니다 — 일정판을 ' + (L.min || 5) + '분 안 만지거나 화면이 꺼지면 잠깁니다' : '잠금을 껐습니다');
     });
     $('lkAdd').addEventListener('click', function () {
       if (!canReadCard()) { toast(nfcState() === 'off' ? 'NFC 를 먼저 켜세요' : '이 기기에서는 카드를 읽을 수 없습니다', true); return; }
@@ -1225,7 +1232,7 @@
     onSpProbe: function (t) { if ($('spOut')) $('spOut').textContent = t; },
     reload: refresh, events: function () { return EVENTS; }, openEvent: openEvent, openDay: openDay, openSettings: openSettings,
     onCard: onCard,
-    resumed: function () { lockScreenOn = null; syncLock(); },   // 돌아올 때마다 잠금 화면 서비스를 다시 맞춘다 (권한을 방금 켰을 수 있다)
+    resumed: function () { lastTouch = Date.now(); lockScreenOn = null; syncLock(); },   // 다른 앱에 있던 시간은 자동 잠금에 세지 않는다   // 돌아올 때마다 잠금 화면 서비스를 다시 맞춘다 (권한을 방금 켰을 수 있다)
     relock: function () { if (lockOn()) { closeSheet(); relock(); } },
     lanPush: function (name) {
       if (S.url) return;                                   // 일정판 주소(Firebase)를 쓰는 중이면 랜으로 받은 것은 쓰지 않는다

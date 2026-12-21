@@ -221,12 +221,12 @@ public class MainActivity extends Activity {
         });
         setContentView(web);
         hideBars();
-        // ◀ ● ■ 버튼 줄이 (가장자리 밀기 · 창 · 키보드로) 나오면 1.5초 뒤 다시 숨긴다 — 잠금 화면에서 버튼 줄이 남아 있지 않게
+        // ◀ ● ■ 버튼 줄이 (가장자리 밀기 · 창 · 키보드로) 나오면 다시 숨긴다 — 잠겨 있으면 0.3초, 풀려 있으면 3초 뒤
         if (Build.VERSION.SDK_INT >= 30) {
             web.setOnApplyWindowInsetsListener((v, insets) -> {
                 if (insets.isVisible(WindowInsets.Type.navigationBars()) || insets.isVisible(WindowInsets.Type.statusBars())) {
                     v.removeCallbacks(rehide);
-                    v.postDelayed(rehide, 1500);
+                    v.postDelayed(rehide, lockedState ? 300 : 3000);   // 잠겨 있으면 바로, 풀려 있으면 버튼을 쓸 수 있게 몇 초
                 }
                 return v.onApplyWindowInsets(insets);
             });

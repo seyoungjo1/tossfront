@@ -133,7 +133,7 @@ public class LockService extends Service {
             handler.removeCallbacks(back);
         } else if (ACTION_SHOW.equals(a)) {
             handler.removeCallbacks(back);
-            handler.postDelayed(() -> { if (!visible) show(false); }, 400);
+            handler.postDelayed(() -> { if (!visible) show(false); }, 150);
         }
     }
 
