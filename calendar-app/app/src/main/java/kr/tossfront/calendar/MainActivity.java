@@ -221,7 +221,19 @@ public class MainActivity extends Activity {
         });
         setContentView(web);
         hideBars();
+        // ◀ ● ■ 버튼 줄이 (가장자리 밀기 · 창 · 키보드로) 나오면 1.5초 뒤 다시 숨긴다 — 잠금 화면에서 버튼 줄이 남아 있지 않게
+        if (Build.VERSION.SDK_INT >= 30) {
+            web.setOnApplyWindowInsetsListener((v, insets) -> {
+                if (insets.isVisible(WindowInsets.Type.navigationBars()) || insets.isVisible(WindowInsets.Type.statusBars())) {
+                    v.removeCallbacks(rehide);
+                    v.postDelayed(rehide, 1500);
+                }
+                return v.onApplyWindowInsets(insets);
+            });
+        }
     }
+
+    private final Runnable rehide = this::hideBars;
 
     private static WebResourceResponse notFound() {
         WebResourceResponse r = new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
