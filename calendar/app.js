@@ -269,12 +269,25 @@
     return fetch(bust(mu), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
       var it = v && v.items;
       MEMOS = Array.isArray(it) ? it : it && typeof it === 'object' ? Object.keys(it).map(function (k) { return it[k]; }) : [];
+      // 등록 사이트가 메모 자리에 함께 둔 일정(규칙에 manual 자리가 없을 때)
+      var ev = v && v.events;
+      MEMO_EVENTS = Array.isArray(ev) ? ev : ev && typeof ev === 'object' ? Object.keys(ev).map(function (k) { return ev[k]; }) : [];
+      applyManual();
       try { localStorage.setItem('tfcal.memo', JSON.stringify({ url: S.url, items: MEMOS })); } catch (e) { /* 무시 */ }
       renderMemo();
     }).catch(function () {
       if (!MEMOS.length) { try { var c = JSON.parse(localStorage.getItem('tfcal.memo') || 'null'); if (c && c.url === S.url) MEMOS = c.items || []; } catch (e) { /* 무시 */ } }
       renderMemo();
     });
+  }
+  var MANUAL_ITEMS = [], MEMO_EVENTS = [];
+  /* 직접 넣은 일정 = manual 자리 + 메모 자리에 함께 둔 것 (같은 id 는 하나만) */
+  function applyManual() {
+    var seen = {}, all = MANUAL_ITEMS.concat(MEMO_EVENTS).filter(function (x) { var k = x && (x.id || JSON.stringify(x)); if (!k || seen[k]) return false; seen[k] = 1; return true; });
+    var sig = JSON.stringify(all);
+    if (sig === applyManual.sig) return;
+    applyManual.sig = sig;
+    MANUAL_EVENTS = manualToEvents(all); mergeEvents(); render();
   }
   function manualUrl() { var b = boardBase(); return b ? b + '/manual/v.json' : ''; }
   function fetchManual() {
@@ -283,10 +296,7 @@
     return fetch(bust(mu), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
       var it = v && v.items;
       it = Array.isArray(it) ? it : it && typeof it === 'object' ? Object.keys(it).map(function (k) { return it[k]; }) : [];
-      var sig = JSON.stringify(it);
-      if (sig === fetchManual.sig) return;
-      fetchManual.sig = sig;
-      MANUAL_EVENTS = manualToEvents(it); mergeEvents(); render();
+      MANUAL_ITEMS = it; applyManual();
       try { localStorage.setItem('tfcal.manual', JSON.stringify({ url: S.url, items: it })); } catch (e) { /* 무시 */ }
     }).catch(function () {
       if (!MANUAL_EVENTS.length) {

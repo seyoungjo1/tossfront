@@ -192,11 +192,13 @@ a { color: var(--blue); }
         // 메모가 읽히면 보드 이름은 맞다. 일정(manual)만 막히면 규칙에 그 자리가 없는 것 — 메모는 그대로 쓰게 한다
         if (r[1] && r[1].err && r[0] && r[0].err) throw r[1].err;
         MANUAL_OK = !(r[0] && r[0].err);
-        EV = MANUAL_OK ? arr(r[0] && r[0].items) : []; MEMOS = r[1] && r[1].err ? [] : arr(r[1] && r[1].items).map(function (m) { return Object.assign({}, m); });
+        var mv = r[1] && !r[1].err ? r[1] : null;
+        EV = MANUAL_OK ? arr(r[0] && r[0].items) : arr(mv && mv.events);           // 규칙에 manual 자리가 없으면 메모 자리에 함께 둔다
+        MEMOS = arr(mv && mv.items).map(function (m) { return Object.assign({}, m); });
         var meta = r[2];
-        $('cStatus').innerHTML = '<b>연결됨</b> · 넣은 일정 ' + (MANUAL_OK ? EV.length + '건' : '<span style="color:var(--red)">못 읽음</span>') + ' · 메모 ' + MEMOS.length + '개' +
+        $('cStatus').innerHTML = '<b>연결됨</b> · 넣은 일정 ' + EV.length + '건 · 메모 ' + MEMOS.length + '개' +
           (meta && meta.checkedAt ? ' · 그룹웨어 일정 ' + (meta.count || 0) + '건 (PC 확인 ' + new Date(meta.checkedAt).toLocaleString('ko-KR') + ')' : '') +
-          (MANUAL_OK ? '' : '<br><span style="color:var(--red);font-weight:700">Firebase 규칙에 \'manual\'(직접 넣은 일정) 자리가 없습니다.</span> 콘솔 → Realtime Database → 규칙을 저장소의 firebase/database.rules.json 최신본으로 바꿔 게시하면 일정도 넣을 수 있습니다. 메모는 지금도 됩니다.');
+          '';
         drawEv(); drawMemos();
       }).catch(function (e) { $('cStatus').textContent = '불러오지 못했습니다: ' + e.message; });
   }
@@ -251,7 +253,9 @@ a { color: var(--blue); }
   function saveEv(list, msg) {
     if (!ready()) { toast('먼저 위에서 연결하세요', true); return Promise.reject(); }
     $('eSave').disabled = true;
-    return put('manual', { items: list, updatedAt: Date.now() }).then(function () { EV = list; drawEv(); toast(msg); $('cStatus').innerHTML = '<b>연결됨</b> · 넣은 일정 ' + EV.length + '건 · 메모 ' + MEMOS.length + '개'; })
+    var w = MANUAL_OK ? put('manual', { items: list, updatedAt: Date.now() })
+      : put('memo', { items: MEMOS.map(cleanMemo).filter(function (m) { return m.text; }), events: list, updatedAt: Date.now() });
+    return w.then(function () { EV = list; drawEv(); toast(msg); $('cStatus').innerHTML = '<b>연결됨</b> · 넣은 일정 ' + EV.length + '건 · 메모 ' + MEMOS.length + '개'; })
       .catch(function (e) { toast(e.message, true); }).then(function () { $('eSave').disabled = false; });
   }
   $('eSave').onclick = function () {
@@ -313,12 +317,13 @@ a { color: var(--blue); }
     });
   }
   $('mAdd').onclick = function () { MEMOS.push({ text: '', color: 'blue', until: '' }); drawMemos(); var t = $('memoList').querySelectorAll('textarea'); t[t.length - 1].focus(); };
+  function cleanMemo(m) { return { text: String(m.text || '').trim(), color: COLORS[m.color] ? m.color : 'blue', until: m.until || '' }; }
   $('mSend').onclick = function () {
     if (!ready()) { toast('먼저 위에서 연결하세요', true); return; }
     var items = MEMOS.map(function (m) { return { text: String(m.text || '').trim(), color: COLORS[m.color] ? m.color : 'blue', until: m.until || '' }; }).filter(function (m) { return m.text; });
     if (items.some(function (m) { return m.text.length > 300; })) { toast('메모 하나는 300자까지입니다', true); return; }
     $('mSend').disabled = true;
-    put('memo', { items: items, updatedAt: Date.now() }).then(function () { MEMOS = items.map(function (m) { return Object.assign({}, m); }); drawMemos(); toast('보냈습니다 — 일정판에 1분 안에 나옵니다'); })
+    put('memo', MANUAL_OK ? { items: items, updatedAt: Date.now() } : { items: items, events: EV, updatedAt: Date.now() }).then(function () { MEMOS = items.map(function (m) { return Object.assign({}, m); }); drawMemos(); toast('보냈습니다 — 일정판에 1분 안에 나옵니다'); })
       .catch(function (e) { toast(e.message, true); }).then(function () { $('mSend').disabled = false; });
   };
 
