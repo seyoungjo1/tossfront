@@ -20,7 +20,7 @@
     layout: 'auto',                // auto | port | land
     dimFrom: 19, dimTo: 7,         // 절전: 이 시간 사이에는 밝기를 최소로 · 검은 화면에 흐린 시계 (같으면 끔)
     me: '조세영',                  // 오늘 일정에 휴가(이름…) · 출장(이름…) 이 있으면 '휴가중입니다' · '출장중입니다'
-    corner: 32,                    // 화면 모서리 둥글기 (px) — 토스 프론트 화면 모서리에 맞춘다
+    corner: 20,                    // 화면 모서리 둥글기 (px) — 토스 프론트 1세대 유리 테두리와 동심이 되는 값 (사진 실측)
   };
 
   // ── 설정 ──
@@ -29,6 +29,7 @@
     try { s = JSON.parse(localStorage.getItem(KEY_SET) || '{}') || {}; } catch (e) { s = {}; }
     var out = Object.assign({}, DEFAULTS, s);
     out.map = Object.assign({}, DEFAULTS.map, s.map || {});
+    if (s.corner === 32) out.corner = 20;                                         // 예전 기본값(32)은 너무 커서 새 기본값으로
     if (s.dimFrom === 22 && s.dimTo === 6) { out.dimFrom = 19; out.dimTo = 7; }   // 예전 기본값(22~6시)이면 새 기본값으로
     var q = new URLSearchParams(location.search);
     if (q.get('data')) out.url = q.get('data');
@@ -758,7 +759,7 @@
   // ── 아래에서 올라오는 창 ──
   function openSheet(html) { $('sheetBody').innerHTML = html; $('sheet').hidden = false; }
   function closeSheet() {
-    $('sheet').hidden = true; $('sheetBody').innerHTML = '';
+    $('sheet').hidden = true; $('sheetBody').innerHTML = ''; applyCorner();
     if (registering) { registering = null; syncLock(); }
     pendingAfterUnlock = null;
   }
@@ -856,6 +857,9 @@
       lockSection() + appSection() +
       '<div class="btns"><button id="fReset">처음 값으로</button><button class="primary" id="fSave">저장</button></div></div>');
     bindAppSection(); bindLockSection();
+    $('fCorner').addEventListener('input', function () {   // 바꾸는 즉시 모서리에 보여 준다 (저장 안 하면 되돌림)
+      var v = parseFloat(this.value); if (isFinite(v)) document.documentElement.style.setProperty('--corner', Math.max(0, Math.min(120, v)) + 'px');
+    });
     $('fSave').addEventListener('click', function () {
       var num = function (id, def) { var v = parseFloat($(id).value); return isFinite(v) ? v : def; };
       S = Object.assign({}, S, {
@@ -863,7 +867,7 @@
         map: { title: $('fTitle').value, start: $('fStart').value, end: $('fEnd').value, location: $('fLoc').value },
         refreshMin: Math.max(1, Math.min(120, num('fRef', 5))), theme: $('fTheme').value, layout: $('fLayout').value,
         place: $('fPlace').value.trim() || DEFAULTS.place, lat: num('fLat', DEFAULTS.lat), lon: num('fLon', DEFAULTS.lon),
-        dimFrom: num('fDimFrom', 19) | 0, dimTo: num('fDimTo', 7) | 0, corner: Math.max(0, Math.min(120, num('fCorner', 32))), me: $('fMe').value.trim(),
+        dimFrom: num('fDimFrom', 19) | 0, dimTo: num('fDimTo', 7) | 0, corner: Math.max(0, Math.min(120, num('fCorner', 20))), me: $('fMe').value.trim(),
       });
       saveSettings(S); closeSheet(); applyTheme(); fit(); wakeUntil = 0; EVENTS = []; weather(true); refresh();
     });
