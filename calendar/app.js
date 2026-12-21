@@ -105,6 +105,8 @@
     var now = new Date();
     $('time').textContent = hm(now);
     if (!$('fs').hidden) $('fsTime').textContent = hm(now);
+    if (lockOn() && unlockedUntil && Date.now() >= unlockedUntil) { unlockedUntil = 0; closeSheet(); }
+    if (lockOn() && now.getSeconds() === 0 || document.body.classList.contains('locked') !== isLocked()) syncLock();
     else if (peekUntil && Date.now() >= peekUntil) { peekUntil = 0; renderBanner(); }
     var h = now.getHours(), f = +S.dimFrom, t = +S.dimTo;
     var night = f !== t && (f < t ? h >= f && h < t : h >= f || h < t);
@@ -745,7 +747,11 @@
 
   // ── 아래에서 올라오는 창 ──
   function openSheet(html) { $('sheetBody').innerHTML = html; $('sheet').hidden = false; }
-  function closeSheet() { $('sheet').hidden = true; $('sheetBody').innerHTML = ''; }
+  function closeSheet() {
+    $('sheet').hidden = true; $('sheetBody').innerHTML = '';
+    if (registering) { registering = null; syncLock(); }
+    pendingAfterUnlock = null;
+  }
   $('sheetClose').addEventListener('click', closeSheet);
   $('sheet').addEventListener('click', function (ev) { if (ev.target === $('sheet')) closeSheet(); });
 
@@ -837,9 +843,9 @@
       '<label>칸 지정 (제목 · 시작 · 끝) — 보통은 자동</label><div class="row3">' + sel('fTitle', S.map.title, colPairs) + sel('fStart', S.map.start, colPairs) + sel('fEnd', S.map.end, colPairs) + '</div>' +
       '<div style="margin-top:8px">' + sel('fLoc', S.map.location, [['', '장소 칸: 자동']].concat(colPairs.slice(1))) + '</div>' +
       (sample ? '<div class="help">받은 데이터의 첫 일정 칸:</div><pre class="cols">' + esc(sample) + '</pre>' : '') +
-      appSection() +
+      lockSection() + appSection() +
       '<div class="btns"><button id="fReset">처음 값으로</button><button class="primary" id="fSave">저장</button></div></div>');
-    bindAppSection();
+    bindAppSection(); bindLockSection();
     $('fSave').addEventListener('click', function () {
       var num = function (id, def) { var v = parseFloat($(id).value); return isFinite(v) ? v : def; };
       S = Object.assign({}, S, {
@@ -883,13 +889,164 @@
     $('aOverlay').addEventListener('click', function () { APP.openOverlaySettings(); });
     $('aSys').addEventListener('click', function () { APP.openSettings(); });
   }
-  $('openSettings').addEventListener('click', openSettings);
+
+  /* ── 잠금 (사원증 · PIN) ──────────────────────────────────────────────────────────
+     잠금을 켜면 일정판은 그대로 보이고 [설정] · 다른 앱 열기만 잠긴다. 앱은 늘 카드를 기다리다가(NFC)
+     등록한 사원증을 대면 정한 시간(기본 5분) 동안 풀린다. 사원증이 없으면 PIN(숫자 4~8자리)으로.
+     카드 번호 · PIN 원문은 저장하지 않고 SHA-256 값만 이 기기에 둔다. 완전 잠금(기기 관리자)이면 잠긴 동안 앱을 못 빠져나간다. */
+  var KEY_LOCK = 'tfcal.lock';
+  var L = (function () { try { return JSON.parse(localStorage.getItem(KEY_LOCK) || '{}') || {}; } catch (e) { return {}; } })();
+  L.cards = L.cards || []; L.min = L.min || 5;
+  var unlockedUntil = 0, registering = null;
+  function saveLock() { localStorage.setItem(KEY_LOCK, JSON.stringify(L)); }
+  function sha(text) {
+    if (window.crypto && crypto.subtle) {
+      return crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)).then(function (b) {
+        return Array.prototype.map.call(new Uint8Array(b), function (x) { return (x < 16 ? '0' : '') + x.toString(16); }).join('');
+      });
+    }
+    var h = 0; for (var i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;     // (보안 문맥이 아닐 때만 — 앱은 https 라 위를 쓴다)
+    return Promise.resolve('x' + (h >>> 0).toString(16));
+  }
+  function lockOn() { return !!(L.on && L.pin); }
+  function isLocked() { return lockOn() && Date.now() >= unlockedUntil; }
+  function nfcState() { try { return APP && APP.nfcState ? APP.nfcState() : 'none'; } catch (e) { return 'none'; } }
+  function syncLock() {
+    var locked = isLocked();
+    document.body.classList.toggle('locked', locked);
+    document.body.classList.toggle('unlocked', lockOn() && !locked);
+    if (APP && APP.cardWait) { try { APP.cardWait(lockOn() || !!registering); } catch (e) { /* 무시 */ } }   // 잠금을 쓰면 늘 카드를 기다린다
+    if (APP && APP.setLocked) { try { APP.setLocked(locked); } catch (e) { /* 무시 */ } }
+    var el = $('lockBtn');
+    if (el) {
+      el.hidden = !lockOn();
+      var left = Math.max(0, Math.ceil((unlockedUntil - Date.now()) / 60000));
+      el.innerHTML = locked ? LOCK_IC + '<span>잠김 · 사원증을 대면 풀립니다</span>' : UNLOCK_IC + '<span>풀림 · ' + left + '분</span>';
+    }
+    $('appsBtn').hidden = !(APP && lockOn() && !locked);
+  }
+  var LOCK_IC = '<svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
+  var UNLOCK_IC = '<svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 7.6-1.7"/></svg>';
+  function unlock(who) {
+    unlockedUntil = Date.now() + Math.max(1, +L.min || 5) * 60000;
+    syncLock();
+    toast('🔓 ' + (who ? who + ' · ' : '') + (L.min || 5) + '분 동안 풀렸습니다');
+    if (pendingAfterUnlock) { var f = pendingAfterUnlock; pendingAfterUnlock = null; closeSheet(); f(); }
+  }
+  function relock() { unlockedUntil = 0; syncLock(); }
+  var pendingAfterUnlock = null;
+  /* 잠겨 있으면 풀 때까지 기다렸다가 f 를 한다 (사원증 또는 PIN) */
+  function withUnlock(f) {
+    if (!isLocked()) { f(); return; }
+    pendingAfterUnlock = f;
+    pinSheet('잠겨 있습니다', '사원증을 대거나 PIN 을 누르세요', function (pin) {
+      return sha('tfcal-pin:' + pin).then(function (h) { if (h === L.pin) { unlock(''); return true; } return false; });
+    });
+  }
+  /* 숫자판 창 — check(pin) 이 true 를 돌려주면 닫는다 */
+  function pinSheet(title, sub, check) {
+    var pin = '';
+    openSheet('<div class="pin"><div class="pin-ic">' + LOCK_IC + '</div><h2>' + esc(title) + '</h2><div class="sub" id="pinSub">' + esc(sub) + '</div>' +
+      '<div class="pin-dots" id="pinDots"></div><div class="pin-pad">' +
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, '지움', 0, '확인'].map(function (k) { return '<button data-k="' + k + '">' + k + '</button>'; }).join('') + '</div></div>');
+    function dots() { $('pinDots').innerHTML = pin.split('').map(function () { return '<i></i>'; }).join('') || '<span>숫자 4~8자리</span>'; }
+    dots();
+    [].forEach.call(document.querySelectorAll('.pin-pad button'), function (b) {
+      b.addEventListener('click', function () {
+        var k = b.dataset.k;
+        if (k === '지움') pin = pin.slice(0, -1);
+        else if (k === '확인') {
+          if (pin.length < 4) { $('pinSub').textContent = '4자리 이상 누르세요'; return; }
+          Promise.resolve(check(pin)).then(function (ok) {
+            if (ok) return;
+            pin = ''; dots(); $('pinSub').textContent = 'PIN 이 맞지 않습니다';
+            var c = document.querySelector('.pin'); c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake');
+          });
+          return;
+        } else if (pin.length < 8) pin += k;
+        dots();
+      });
+    });
+  }
+  /* 카드를 읽으면 안드로이드가 부른다 (늘 기다리는 중) */
+  function onCard(hex) {
+    sha('tfcal-card:' + String(hex).toLowerCase()).then(function (h) {
+      if (registering) { var r = registering; registering = null; syncLock(); r(h); return; }
+      if (!lockOn()) return;
+      var c = L.cards.filter(function (x) { return x.h === h; })[0];
+      if (c) { if (sleeping || !$('sleep').hidden) { wakeUntil = Date.now() + 60000; sleepTick(new Date(), false); } unlock(c.name); }
+      else toast('등록되지 않은 카드입니다', true);
+    });
+  }
+  var toastT = 0;
+  function toast(t, bad) {
+    var el = $('toast'); el.textContent = t; el.className = 'toast on' + (bad ? ' bad' : '');
+    clearTimeout(toastT); toastT = setTimeout(function () { el.className = 'toast'; }, 3000);
+  }
+  function lockSection() {
+    var n = nfcState(), cam = -1, owner = false;
+    try { cam = APP && APP.cameraCount ? APP.cameraCount() : -1; owner = APP && APP.isDeviceOwner ? APP.isDeviceOwner() : false; } catch (e) { /* 무시 */ }
+    var nfcTxt = { none: '<b style="color:var(--red)">없음</b> — 이 기기의 카드 리더가 안드로이드에 잡히지 않습니다 (PIN 으로만 풀 수 있습니다)',
+      off: '<b style="color:#e17100">꺼짐</b> — 아래 [NFC 켜기] 로 켜세요', on: '<b style="color:var(--green,#03b26c)">켜짐</b> — 카드를 읽을 수 있습니다' }[n];
+    return '<label>잠금 (사원증 · PIN)</label><div class="help">카드 리더(NFC): ' + nfcTxt + (APP ? ' · 카메라 ' + (cam >= 0 ? cam + '개' : '?') : ' · 브라우저에서는 카드를 읽을 수 없습니다') + '</div>' +
+      '<div class="row3"><select id="lkOn"><option value="">잠금 끔</option><option value="1"' + (L.on ? ' selected' : '') + '>잠금 켬</option></select>' +
+      '<input id="lkMin" type="number" min="1" max="120" value="' + esc(L.min) + '" title="풀림 유지(분)"><button class="lk-b" id="lkPin">' + (L.pin ? 'PIN 바꾸기' : 'PIN 등록') + '</button></div>' +
+      '<div class="help">가운데: 풀린 뒤 다시 잠길 때까지(분). 잠금을 켜려면 PIN 을 먼저 등록하세요. 잠긴 동안에는 [설정] · 다른 앱 열기에 사원증이나 PIN 이 필요합니다.</div>' +
+      '<div class="cards">' + (L.cards.length ? L.cards.map(function (c, i) {
+        return '<div class="card-r"><span>💳 ' + esc(c.name) + '</span><small>' + esc(c.at || '') + '</small><button data-del="' + i + '">지우기</button></div>'; }).join('') : '<div class="help">등록한 사원증이 없습니다</div>') + '</div>' +
+      '<div class="btns" style="margin-top:10px"><button id="lkAdd">사원증 등록</button>' + (n === 'off' ? '<button id="lkNfc">NFC 켜기</button>' : '') + '</div>' +
+      '<div class="help">완전 잠금(잠긴 동안 앱을 못 빠져나감): ' + (owner ? '켜짐 <button class="lk-b" id="lkOwnerOff">완전 잠금 해제</button>'
+        : '꺼짐 — 쓰려면 PC 에서 한 번 <code>adb shell dpm set-device-owner kr.tossfront.calendar/.AdminReceiver</code>') + '</div>';
+  }
+  function bindLockSection() {
+    $('lkPin').addEventListener('click', function () {
+      pinSheet(L.pin ? '새 PIN' : 'PIN 등록', '숫자 4~8자리를 누르고 [확인]', function (p1) {
+        pinSheet('한 번 더', '같은 PIN 을 다시 누르세요', function (p2) {
+          if (p1 !== p2) return false;
+          return sha('tfcal-pin:' + p1).then(function (h) { L.pin = h; saveLock(); toast('PIN 을 등록했습니다'); openSettings(); return true; });
+        });
+        return true;
+      });
+    });
+    $('lkOn').addEventListener('change', function () {
+      if (this.value && !L.pin) { this.value = ''; toast('먼저 PIN 을 등록하세요', true); return; }
+      L.on = !!this.value; saveLock(); unlockedUntil = Date.now() + (+L.min || 5) * 60000; syncLock();
+      toast(L.on ? '잠금을 켰습니다 — 지금부터 ' + (L.min || 5) + '분 뒤 잠깁니다' : '잠금을 껐습니다');
+    });
+    $('lkMin').addEventListener('change', function () { L.min = Math.max(1, Math.min(120, parseInt(this.value, 10) || 5)); saveLock(); });
+    $('lkAdd').addEventListener('click', function () {
+      if (nfcState() !== 'on') { toast(nfcState() === 'off' ? 'NFC 를 먼저 켜세요' : '이 기기에서는 카드를 읽을 수 없습니다', true); return; }
+      openSheet('<div class="pin"><div class="pin-ic card-wait">' + CARD_IC + '</div><h2>사원증 등록</h2><div class="sub">등록할 사원증을 카드 리더에 대 주세요<br>(삑 소리가 나는 곳이 읽는 자리입니다)</div></div>');
+      registering = function (h) {
+        if (L.cards.some(function (c) { return c.h === h; })) { toast('이미 등록된 카드입니다', true); openSettings(); return; }
+        var name = (prompt('이 카드의 이름 (예: 조세영 사원증)', (S.me || '') + ' 사원증') || '').trim() || '사원증';
+        var d = new Date();
+        L.cards.push({ h: h, name: name, at: (d.getMonth() + 1) + '/' + d.getDate() + ' 등록' }); saveLock();
+        toast('💳 ' + name + ' 을 등록했습니다'); openSettings();
+      };
+      syncLock();
+    });
+    [].forEach.call(document.querySelectorAll('[data-del]'), function (b) {
+      b.addEventListener('click', function () {
+        var c = L.cards[+b.dataset.del];
+        if (c && confirm(c.name + ' 을 지울까요?')) { L.cards.splice(+b.dataset.del, 1); saveLock(); openSettings(); }
+      });
+    });
+    if ($('lkNfc')) $('lkNfc').addEventListener('click', function () { APP.openNfcSettings(); });
+    if ($('lkOwnerOff')) $('lkOwnerOff').addEventListener('click', function () {
+      if (confirm('완전 잠금을 끌까요? (다시 켜려면 PC 에서 adb 명령을 다시 해야 합니다)')) { APP.clearDeviceOwner(); toast('완전 잠금을 껐습니다'); }
+    });
+  }
+  var CARD_IC = '<svg viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg>';
+  $('openSettings').addEventListener('click', function () { withUnlock(openSettings); });
+  $('lockBtn').addEventListener('click', function () { if (isLocked()) withUnlock(function () {}); else relock(); });
+  $('appsBtn').addEventListener('click', function () { withUnlock(function () { APP.openLauncher(); }); });
   var MOON_IC = '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>';
   var SUN_IC = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>';
   $('themeBtn').addEventListener('click', function () { S.theme = isDark() ? 'light' : 'dark'; saveSettings(S); applyTheme(); });
   (function () {                                       // 설정 단추를 못 찾을 때: 시계를 3초 누르고 있으면 열린다
     var t = 0;
-    $('time').addEventListener('pointerdown', function () { t = setTimeout(openSettings, 3000); });
+    $('time').addEventListener('pointerdown', function () { t = setTimeout(function () { withUnlock(openSettings); }, 3000); });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (n) { $('time').addEventListener(n, function () { clearTimeout(t); }); });
   })();
   function applyCorner() { document.documentElement.style.setProperty('--corner', Math.max(0, Math.min(120, +S.corner || 0)) + 'px'); }
@@ -959,13 +1116,15 @@
   if (S.url) loadCache();
   tick(); setInterval(tick, 1000);
   (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(function () { renderMonth(); });
-  poll(); weather(true); wake();
+  poll(); weather(true); wake(); syncLock();
   addEventListener('online', function () { poll(); weather(true); });
   if (!APP && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(function () { /* 무시 */ });
   }
   window.TFCal = {
     reload: refresh, events: function () { return EVENTS; }, openEvent: openEvent, openDay: openDay, openSettings: openSettings,
+    onCard: onCard,
+    resumed: function () { syncLock(); },
     lanPush: function (name) {
       if (S.url) return;                                   // 일정판 주소(Firebase)를 쓰는 중이면 랜으로 받은 것은 쓰지 않는다
       if (name === 'calendar' && applyLan()) render();

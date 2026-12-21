@@ -375,3 +375,36 @@ body.land .fs-title { font-size: 92px; }
 .tgrid.only-side .tside { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); align-content: start; gap: 14px 18px; padding: 2px 6px; }
 .tgrid.only-side .gc { padding-left: 0; }
 body.dark .gp { border-color: color-mix(in srgb, var(--c) 30%, transparent); }
+
+/* ── 잠금 (사원증 · PIN) ── */
+.ft-btn.lock { display: inline-flex; align-items: center; gap: 6px; color: var(--t3); }
+.ft-btn.lock svg { width: 16px; height: 16px; }
+body.locked .ft-btn.lock { color: var(--t3); }
+body.unlocked .ft-btn.lock { color: #03b26c; }
+.ft-btn[hidden] { display: none; }
+.toast { position: fixed; left: 50%; bottom: 7vh; transform: translateX(-50%); z-index: 60; background: rgba(25, 31, 40, .94); color: #fff;
+  padding: 14px 22px; border-radius: 16px; font-weight: 700; font-size: 18px; opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 90vw; text-align: center; }
+.toast.on { opacity: 1; } .toast.bad { background: rgba(240, 68, 82, .95); }
+.pin { text-align: center; padding: 6px 0 4px; }
+.pin h2 { margin: 12px 0 4px !important; }
+.pin-ic { width: 64px; height: 64px; margin: 0 auto; border-radius: 20px; display: grid; place-items: center; background: var(--blue-soft); color: var(--blue); }
+.pin-ic svg { width: 34px; height: 34px; stroke-width: 1.9; }
+.pin-ic.card-wait { animation: cardPulse 1.6s ease-in-out infinite; }
+@keyframes cardPulse { 50% { transform: scale(1.08); box-shadow: 0 0 0 12px color-mix(in srgb, var(--blue) 12%, transparent); } }
+.pin .sub { line-height: 1.6; }
+.pin-dots { height: 34px; display: flex; justify-content: center; align-items: center; gap: 12px; margin: 14px 0 8px; color: var(--t4); font-weight: 600; }
+.pin-dots i { width: 14px; height: 14px; border-radius: 50%; background: var(--blue); display: block; }
+.pin-pad { display: grid; grid-template-columns: repeat(3, 96px); gap: 10px; justify-content: center; margin-top: 8px; }
+.pin-pad button { height: 70px; border-radius: 20px; background: var(--bg); font-size: 28px; font-weight: 700; color: var(--t1); }
+.pin-pad button:active { background: var(--line2); }
+.pin-pad button[data-k="지움"], .pin-pad button[data-k="확인"] { font-size: 19px; color: var(--t2); }
+.pin-pad button[data-k="확인"] { background: var(--blue); color: #fff; }
+.pin.shake { animation: shake .4s; }
+@keyframes shake { 20%, 60% { transform: translateX(-10px); } 40%, 80% { transform: translateX(10px); } }
+.cards { margin-top: 8px; display: grid; gap: 6px; }
+.card-r { display: flex; align-items: center; gap: 10px; background: var(--bg); border-radius: 12px; padding: 10px 12px; }
+.card-r span { font-weight: 700; flex: 1; }
+.card-r small { color: var(--t3); font-weight: 600; }
+.card-r button, .lk-b { padding: 8px 12px; border-radius: 10px; background: var(--card); font-weight: 700; color: var(--t2); font-size: 15px; }
+.lk-b { background: var(--bg); }
+.help code { font-size: 12px; background: var(--bg); padding: 2px 6px; border-radius: 6px; user-select: all; }

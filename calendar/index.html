@@ -56,7 +56,7 @@
 
   <footer class="ft">
     <span id="status">불러오는 중…</span>
-    <span class="ft-r"><button class="ft-btn ic" id="themeBtn" aria-label="밝은/어두운 화면"></button><button class="ft-btn" id="openSettings">설정</button></span>
+    <span class="ft-r"><button class="ft-btn lock" id="lockBtn" hidden></button><button class="ft-btn" id="appsBtn" hidden>다른 앱</button><button class="ft-btn ic" id="themeBtn" aria-label="밝은/어두운 화면"></button><button class="ft-btn" id="openSettings">설정</button></span>
   </footer>
 </div>
 
@@ -69,6 +69,7 @@
 </div>
 
 <div class="dim" id="dim"></div>
+<div class="toast" id="toast"></div>
 
 <!-- 휴가중 · 출장중 · 교육중: 화면 전체 -->
 <div class="fs" id="fs" hidden>

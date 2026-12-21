@@ -25,6 +25,13 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
+import android.nfc.NfcAdapter;
+import android.nfc.Tag;
+import java.util.List;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -48,6 +55,48 @@ public class MainActivity extends Activity {
     private static final String START = "https://" + HOST + "/assets/calendar/index.html";
     private WebView web;
     private LanServer lan;
+
+    // ── 카드 잠금 ── 화면(app.js)이 cardWait(true) 하면 그동안만 카드를 읽어 TFCal.onCard('<카드 번호 16진수>') 로 넘긴다
+    private NfcAdapter nfc;
+    private volatile boolean cardWanted;
+    private boolean lockedState;
+
+    private void readerMode() {
+        if (nfc == null) return;
+        try {
+            if (cardWanted && nfc.isEnabled()) {
+                nfc.enableReaderMode(this, this::onTag, NfcAdapter.FLAG_READER_NFC_A | NfcAdapter.FLAG_READER_NFC_B | NfcAdapter.FLAG_READER_NFC_F
+                        | NfcAdapter.FLAG_READER_NFC_V | NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK | NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS, null);
+            } else {
+                nfc.disableReaderMode(this);
+            }
+        } catch (Exception e) { Log.w(TAG, "카드 읽기 모드를 바꾸지 못했습니다", e); }
+    }
+
+    private void onTag(Tag tag) {
+        byte[] id = tag.getId();
+        if (id == null || id.length == 0) return;
+        StringBuilder hex = new StringBuilder();
+        for (byte b : id) hex.append(String.format(java.util.Locale.ROOT, "%02x", b));
+        try { new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 70).startTone(ToneGenerator.TONE_PROP_BEEP, 120); } catch (Exception ignored) { }
+        final String h = hex.toString();
+        runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.TFCal && TFCal.onCard && TFCal.onCard('" + h + "')", null); });
+    }
+
+    private boolean isOwner() {
+        DevicePolicyManager dpm = getSystemService(DevicePolicyManager.class);
+        return dpm != null && dpm.isDeviceOwnerApp(getPackageName());
+    }
+
+    /** 완전 잠금(기기 관리자로 등록된 경우만): 잠기면 앱을 못 빠져나가게, 풀리면 놓아준다 */
+    private void applyLockTask() {
+        if (!isOwner()) return;
+        try {
+            DevicePolicyManager dpm = getSystemService(DevicePolicyManager.class);
+            dpm.setLockTaskPackages(new ComponentName(this, AdminReceiver.class), new String[]{getPackageName()});
+            if (lockedState) startLockTask(); else stopLockTask();
+        } catch (Exception e) { Log.w(TAG, "완전 잠금을 바꾸지 못했습니다", e); }
+    }
 
     /** PC 직접 연결 코드(6자리) — 처음 한 번 만들어 둔다 */
     private String lanCode() {
@@ -77,6 +126,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
         else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
         startLan();
+        nfc = NfcAdapter.getDefaultAdapter(this);
         buildWeb();
         if (state != null) web.restoreState(state); else web.loadUrl(START);
     }
@@ -177,8 +227,11 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) hideBars(); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); web.resumeTimers(); hideBars(); }
-    @Override protected void onPause() { web.onPause(); super.onPause(); }
+    @Override protected void onResume() {
+        super.onResume(); web.onResume(); web.resumeTimers(); hideBars(); readerMode(); applyLockTask();
+        web.evaluateJavascript("window.TFCal && TFCal.resumed && TFCal.resumed()", null);
+    }
+    @Override protected void onPause() { if (nfc != null) try { nfc.disableReaderMode(this); } catch (Exception ignored) { } web.onPause(); super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
     @Override protected void onDestroy() { if (lan != null) lan.stop(); if (web != null) web.destroy(); super.onDestroy(); }
 
@@ -261,6 +314,56 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void openOverlaySettings() {
             runOnUiThread(() -> start(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
+        }
+
+        /** NFC: none(없음) · off(꺼짐) · on */
+        @JavascriptInterface
+        public String nfcState() { return nfc == null ? "none" : nfc.isEnabled() ? "on" : "off"; }
+
+        @JavascriptInterface
+        public void cardWait(final boolean on) { cardWanted = on; runOnUiThread(MainActivity.this::readerMode); }
+
+        @JavascriptInterface
+        public void openNfcSettings() { runOnUiThread(() -> start(new Intent(Settings.ACTION_NFC_SETTINGS))); }
+
+        @JavascriptInterface
+        public int cameraCount() {
+            try { return ((android.hardware.camera2.CameraManager) getSystemService(CAMERA_SERVICE)).getCameraIdList().length; } catch (Exception e) { return -1; }
+        }
+
+        @JavascriptInterface
+        public boolean isDeviceOwner() { return isOwner(); }
+
+        @JavascriptInterface
+        public void setLocked(final boolean locked) { lockedState = locked; runOnUiThread(MainActivity.this::applyLockTask); }
+
+        /** 완전 잠금 해제: 기기 관리자에서 빠진다 (되돌리려면 PC 에서 adb 명령을 다시) */
+        @JavascriptInterface
+        public void clearDeviceOwner() {
+            runOnUiThread(() -> {
+                try {
+                    lockedState = false; try { stopLockTask(); } catch (Exception ignored) { }
+                    DevicePolicyManager dpm = getSystemService(DevicePolicyManager.class);
+                    if (dpm != null && isOwner()) dpm.clearDeviceOwnerApp(getPackageName());
+                } catch (Exception e) { Log.w(TAG, "기기 관리자 해제 실패", e); }
+            });
+        }
+
+        /** 다른 앱 열기: 이 앱 말고 다른 홈(기본 런처)을 띄운다. 없으면 안드로이드 설정 */
+        @JavascriptInterface
+        public void openLauncher() {
+            runOnUiThread(() -> {
+                try { stopLockTask(); } catch (Exception ignored) { }
+                Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+                List<ResolveInfo> list = getPackageManager().queryIntentActivities(home, 0);
+                for (ResolveInfo r : list) {
+                    if (r.activityInfo == null || getPackageName().equals(r.activityInfo.packageName)) continue;
+                    start(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                            .setComponent(new ComponentName(r.activityInfo.packageName, r.activityInfo.name)));
+                    return;
+                }
+                start(new Intent(Settings.ACTION_SETTINGS));
+            });
         }
 
         @JavascriptInterface
