@@ -6,7 +6,6 @@
 set -u
 OUT="$1"; mkdir -p "$OUT"
 PKG=kr.tossfront.calendar
-pip install -q pillow >/dev/null 2>&1 || true
 adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton || true
 sleep 3
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
@@ -19,41 +18,27 @@ top() { adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 fail=0
 
-# ── 1) 버튼 줄 숨기기 ──
-shot k0
+# ── 1) 버튼 줄 숨기기 ── 시스템이 보고하는 버튼 줄 표시 상태(dumpsys window)로 판정한다 (화면 사진은 에뮬레이터 그래픽 오류로 검게 찍힐 때가 있다)
+navraw() { adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -iE "navigationBars|NavigationBar0" | grep -iE "visible|mClientVisible|isVisible|mHasSurface" | head -n 6; }
+navvis() { navraw | grep -m1 -iE "type=navigationBars" | grep -oiE "[^a-z]visible=(true|false)" | head -1 | grep -oiE "true|false"; }
+echo "== 밀기 전 버튼 줄 보고"; navraw | cut -c1-200
+v0=$(navvis)
 adb shell input swipe $((W / 2)) $((H - 2)) $((W / 2)) $((H - 420)) 120
-sleep 0.1;  shot k1
-sleep 0.3;  shot k2
-sleep 2.5;  shot k3
-python3 - "$OUT" <<'PY'
-import sys
-from PIL import Image, ImageChops
-d = sys.argv[1]
-def strip(n):
-    im = Image.open('%s/%s.png' % (d, n)).convert('L')
-    w, h = im.size
-    return im.crop((0, int(h * 0.94), w, h))
-def diff(a, b):
-    x = ImageChops.difference(strip(a), strip(b)).getdata()
-    return sum(x) / len(x)
-d1, d2, d3 = diff('k0', 'k1'), diff('k0', 'k2'), diff('k0', 'k3')
-print('아래쪽 차이(밀기 전 대비)  찍기1: %.1f   +0.3초: %.1f   +3초: %.1f' % (d1, d2, d3))
-appeared, gone = d1 > 3, d2 < 1.5
-print('::notice title=NAVBAR::버튼 줄 나타남=%s, 다음 0.3초 안에 숨음=%s (차이 %.1f → %.1f)' % (appeared, gone, d1, d2))
-open('%s/navbar.txt' % d, 'w').write('%d %d\n' % (appeared, gone))
-PY
-read -r appeared gone < "$OUT/navbar.txt"
-[ "$appeared" = 1 ] || echo "::warning::밀어도 버튼 줄이 화면에 나타나지 않았습니다 (이 에뮬레이터에서는 숨김을 잴 수 없음)"
-if [ "$appeared" = 1 ] && [ "$gone" != 1 ]; then echo "::error::버튼 줄이 0.3초 안에 숨지 않았습니다"; fail=1; fi
+sleep 0.05; v1=$(navvis); echo "== 민 직후"; navraw | cut -c1-200
+sleep 0.35; v2=$(navvis); echo "== +0.4초"; navraw | cut -c1-200
+sleep 2.5;  v3=$(navvis)
+echo "::notice title=NAVBAR::버튼 줄 보임  밀기 전=${v0:-?}  민 직후=${v1:-?}  +0.4초=${v2:-?}  +3초=${v3:-?}"
+if [ "$v1" = true ] && [ "$v2" != false ]; then echo "::error::버튼 줄이 0.4초 안에 숨지 않았습니다"; fail=1; fi
+[ -n "$v1" ] || echo "::warning::시스템 보고에서 버튼 줄 상태를 읽지 못했습니다 (위 원문 참고)"
 
 # ── 2) ● · ■ 로 나가면 다시 맨 앞으로 ──
 for key in KEYCODE_HOME KEYCODE_APP_SWITCH; do
   adb shell input keyevent $key
   t0=$(date +%s%N); back=""
-  sleep 0.3
-  for i in $(seq 40); do
+  sleep 0.1
+  for i in $(seq 80); do
     if top | grep -q "$PKG"; then back=$(( ($(date +%s%N) - t0) / 1000000 )); break; fi
-    sleep 0.2
+    sleep 0.1
   done
   if [ -n "$back" ]; then echo "::notice title=KIOSK::$key 뒤 ${back}ms 만에 일정판이 다시 맨 앞"
   else echo "::error::$key 뒤 8초 안에 일정판이 돌아오지 않았습니다 (맨 앞: $(top))"; fail=1; fi
