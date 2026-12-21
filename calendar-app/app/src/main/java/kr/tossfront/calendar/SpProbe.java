@@ -22,6 +22,7 @@ final class SpProbe {
             : new String[]{"/dev/ttyS3", "/dev/ttyMT1", "/dev/ttyS1", "/dev/ttyS4"};
     private static final int STATUS = 0x0A, POLL = 0x02, ACTIVE = 0x03, POWER_ON = 0x04, POWER_OFF = 0x07;
     private static final int NO_CARD = -12001;
+    private String lastSeen = "";
 
     private final StringBuilder out = new StringBuilder();
     private FileDescriptor fd;
@@ -73,18 +74,23 @@ final class SpProbe {
         cmd("RF 켜기(04)", POWER_ON, "SCCL0", 0, 256);
         cmd("RF 끄기", POWER_OFF, "SCCL0");
         // 15 seconds: keep asking while the badge is held on the stand, and catch the moment it changes.
-        line("— 15초 동안 사원증을 기다립니다 —");
+        line("— 15초 동안 지켜봅니다: 사원증을 받침의 대는 표시 위에 올렸다가 떼 보세요 —");
         final int bs = lastCodeOf(base), bp = lastCodeOf(basePoll);
         long end = System.currentTimeMillis() + 15000;
         int tries = 0;
         boolean seen = false;
-        while (System.currentTimeMillis() < end && !seen) {
+        while (System.currentTimeMillis() < end) {
             tries++;
             byte[] rs = quiet(STATUS, "SCCL0");
             byte[] pl = quiet(POLL, "SCCL0");
             int cs = lastCodeOf(rs), cp = lastCodeOf(pl);
+            String now = "상태=" + cs + " 찾기=" + cp;
+            if (!now.equals(lastSeen)) {          // timeline: log only when the answers change
+                line(String.format(java.util.Locale.ROOT, "%5.1f초  %s · 찾기 대답 %s", (System.currentTimeMillis() - (end - 15000)) / 1000.0, now, pl == null ? "없음" : hex(pl, 40)));
+                lastSeen = now;
+            }
             boolean changed = (cs != Integer.MIN_VALUE && cs != bs) || (cp != Integer.MIN_VALUE && cp != bp);
-            if (changed) {
+            if (changed && !seen) {
                 seen = true;
                 line("변화 감지 (" + tries + "번째)");
                 cmd("RF 상태", STATUS, "SCCL0");

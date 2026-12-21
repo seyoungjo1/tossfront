@@ -925,6 +925,8 @@
   function lockOn() { return !!(L.on && L.pin); }
   function isLocked() { return lockOn() && Date.now() >= unlockedUntil; }
   function nfcState() { try { return APP && APP.nfcState ? APP.nfcState() : 'none'; } catch (e) { return 'none'; } }
+  function standReader() { try { return !!(APP && APP.spState && APP.spState() === 'ok'); } catch (e) { return false; } }
+  function canReadCard() { return standReader() || nfcState() === 'on'; }
   function syncLock() {
     var locked = isLocked();
     document.body.classList.toggle('locked', locked);
@@ -1000,9 +1002,10 @@
   function lockSection() {
     var n = nfcState(), cam = -1, owner = false;
     try { cam = APP && APP.cameraCount ? APP.cameraCount() : -1; owner = APP && APP.isDeviceOwner ? APP.isDeviceOwner() : false; } catch (e) { /* 무시 */ }
-    var nfcTxt = { none: '<b style="color:var(--red)">없음</b> — 이 기기의 카드 리더가 안드로이드에 잡히지 않습니다 (PIN 으로만 풀 수 있습니다)',
+    var nfcTxt = standReader() ? '<b style="color:var(--green,#03b26c)">받침 리더 ✓</b> — 잠긴 동안 계속 기다리다가 받침의 대는 표시(📶)에 사원증을 대면 풀립니다'
+      : { none: '<b style="color:var(--red)">없음</b> — 이 기기의 카드 리더를 쓸 수 없습니다 (PIN 으로만 풀 수 있습니다)',
       off: '<b style="color:#e17100">꺼짐</b> — 아래 [NFC 켜기] 로 켜세요', on: '<b style="color:var(--green,#03b26c)">켜짐</b> — 카드를 읽을 수 있습니다' }[n];
-    return '<label>잠금 (사원증 · PIN)</label><div class="help">카드 리더(NFC): ' + nfcTxt + (APP ? ' · 카메라 ' + (cam >= 0 ? cam + '개' : '?') : ' · 브라우저에서는 카드를 읽을 수 없습니다') + '</div>' +
+    return '<label>잠금 (사원증 · PIN)</label><div class="help">카드 리더: ' + nfcTxt + (APP ? ' · 카메라 ' + (cam >= 0 ? cam + '개' : '?') : ' · 브라우저에서는 카드를 읽을 수 없습니다') + '</div>' +
       '<div class="row3"><select id="lkOn"><option value="">잠금 끔</option><option value="1"' + (L.on ? ' selected' : '') + '>잠금 켬</option></select>' +
       '<input id="lkMin" type="number" min="1" max="120" value="' + esc(L.min) + '" title="풀림 유지(분)"><button class="lk-b" id="lkPin">' + (L.pin ? 'PIN 바꾸기' : 'PIN 등록') + '</button></div>' +
       '<div class="help">가운데: 풀린 뒤 다시 잠길 때까지(분). 잠금을 켜려면 PIN 을 먼저 등록하세요. 잠긴 동안에는 [설정] · 다른 앱 열기에 사원증이나 PIN 이 필요합니다.</div>' +
@@ -1038,8 +1041,9 @@
     });
     $('lkMin').addEventListener('change', function () { L.min = Math.max(1, Math.min(120, parseInt(this.value, 10) || 5)); saveLock(); });
     $('lkAdd').addEventListener('click', function () {
-      if (nfcState() !== 'on') { toast(nfcState() === 'off' ? 'NFC 를 먼저 켜세요' : '이 기기에서는 카드를 읽을 수 없습니다', true); return; }
-      openSheet('<div class="pin"><div class="pin-ic card-wait">' + CARD_IC + '</div><h2>사원증 등록</h2><div class="sub">등록할 사원증을 카드 리더에 대 주세요<br>(삑 소리가 나는 곳이 읽는 자리입니다)</div></div>');
+      if (!canReadCard()) { toast(nfcState() === 'off' ? 'NFC 를 먼저 켜세요' : '이 기기에서는 카드를 읽을 수 없습니다', true); return; }
+      openSheet('<div class="pin"><div class="pin-ic card-wait">' + CARD_IC + '</div><h2>사원증 등록</h2><div class="sub">' +
+        (standReader() ? '등록할 사원증을 받침 앞쪽의 <b>대는 표시(📶)</b> 위에 대 주세요' : '등록할 사원증을 카드 리더에 대 주세요') + '<br>(삑 소리가 나면 읽은 것입니다)</div></div>');
       registering = function (h) {
         if (L.cards.some(function (c) { return c.h === h; })) { toast('이미 등록된 카드입니다', true); openSettings(); return; }
         var name = (prompt('이 카드의 이름 (예: 조세영 사원증)', (S.me || '') + ' 사원증') || '').trim() || '사원증';
@@ -1156,11 +1160,54 @@
   if (!APP && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(function () { /* 무시 */ });
   }
+  /* 잠금 화면처럼: 위로 밀면 원래 쓰던 런처(메인 화면)로 넘어간다. 잠겨 있으면 사원증 · PIN 으로 먼저 푼다 */
+  (function () {
+    if (!(APP && APP.openLauncher)) return;
+    var hint = $('swipeHint'); hint.hidden = false;
+    var parts = function () { return [$('stage'), $('fs')]; };
+    var y0 = null, x0 = 0, t0 = 0, dy = 0;
+    function setY(v) { parts().forEach(function (el) { el.style.translate = v ? '0 ' + v + 'px' : ''; }); }   // translate 는 화면 맞춤 transform(scale) 과 따로 겹쳐진다
+    function back() {
+      document.body.classList.remove('swiping'); document.body.classList.add('swipe-back'); setY(0);
+      setTimeout(function () { document.body.classList.remove('swipe-back'); }, 300);
+    }
+    function go() {
+      document.body.classList.remove('swiping'); document.body.classList.add('swipe-out');
+      setTimeout(function () { APP.openLauncher(); }, 260);
+      setTimeout(function () { document.body.classList.remove('swipe-out'); setY(0); }, 1500);   // 돌아왔을 때 제자리
+    }
+    window.addEventListener('pointerdown', function (e) {
+      if (!$('sheet').hidden || !$('sleep').hidden || sleeping) { y0 = null; return; }
+      var sc = e.target.closest && e.target.closest('.rows');
+      if (sc && sc.scrollHeight > sc.clientHeight + 2) { y0 = null; return; }   // 스크롤되는 목록 안에서는 목록을 굴린다
+      y0 = e.clientY; x0 = e.clientX; t0 = Date.now(); dy = 0;
+    }, true);
+    window.addEventListener('pointermove', function (e) {
+      if (y0 == null) return;
+      dy = Math.min(0, e.clientY - y0);
+      if (dy < -12 && Math.abs(e.clientX - x0) < Math.abs(dy)) { document.body.classList.add('swiping'); setY(dy * (isLocked() ? 0.35 : 1)); }
+    }, true);
+    function end(e) {
+      if (y0 == null) return;
+      var fast = Date.now() - t0 < 600 && dy < -70, far = dy < -innerHeight * 0.18;
+      y0 = null;
+      if (!document.body.classList.contains('swiping')) return;
+      if (e.type === 'pointercancel' || !(fast || far)) { back(); return; }
+      if (isLocked()) { back(); withUnlock(function () { go(); }); return; }
+      go();
+    }
+    window.addEventListener('pointerup', end, true);
+    window.addEventListener('pointercancel', end, true);
+    // 손가락을 떼면 생기는 click 이 일정 · 날짜를 열지 않게
+    window.addEventListener('click', function (e) { if (Math.abs(dy) > 12) { e.stopPropagation(); e.preventDefault(); dy = 0; } }, true);
+  })();
+
   window.TFCal = {
+    onCardNoId: function () { toast('카드를 감지했지만 번호를 읽지 못했습니다 — 다시 대 주세요', true); },
     onSpProbe: function (t) { if ($('spOut')) $('spOut').textContent = t; },
     reload: refresh, events: function () { return EVENTS; }, openEvent: openEvent, openDay: openDay, openSettings: openSettings,
     onCard: onCard,
-    resumed: function () { syncLock(); },
+    resumed: function () { document.body.classList.remove('swipe-out', 'swiping'); [$('stage'), $('fs')].forEach(function (el) { el.style.translate = ''; }); syncLock(); },
     lanPush: function (name) {
       if (S.url) return;                                   // 일정판 주소(Firebase)를 쓰는 중이면 랜으로 받은 것은 쓰지 않는다
       if (name === 'calendar' && applyLan()) render();

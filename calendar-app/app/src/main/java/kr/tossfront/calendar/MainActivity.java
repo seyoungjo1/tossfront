@@ -61,7 +61,36 @@ public class MainActivity extends Activity {
     private volatile boolean cardWanted;
     private boolean lockedState;
 
+    // ── 받침 카드 리더 (Sunmi 보안 칩, /dev/ttyS3) ── 카드를 기다리는 동안 계속 대기하다가 사원증을 대면 번호를 넘긴다
+    static final String SP_PATH = "/dev/ttyS3";
+    private SpReader sp;
+    private volatile boolean probing;
+
+    private void spMode() {
+        boolean want = cardWanted && !probing && !isFinishing() && SpReader.available(SP_PATH);
+        if (want) {
+            if (sp != null && sp.isRunning()) return;
+            sp = new SpReader(SP_PATH, new SpReader.Callback() {
+                @Override public void card(String hex) { deliverCard(hex); }
+                @Override public void noId(String detail) {
+                    runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.TFCal && TFCal.onCardNoId && TFCal.onCardNoId(" + JSONObject.quote(detail) + ")", null); });
+                }
+            });
+            sp.start();
+        } else if (sp != null) {
+            sp.stop();
+            sp = null;
+        }
+    }
+
+    private void deliverCard(String hex) {
+        try { new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 70).startTone(ToneGenerator.TONE_PROP_BEEP, 120); } catch (Exception ignored) { }
+        final String h = hex.replaceAll("[^0-9a-fA-F]", "").toLowerCase(java.util.Locale.ROOT);
+        runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.TFCal && TFCal.onCard && TFCal.onCard('" + h + "')", null); });
+    }
+
     private void readerMode() {
+        spMode();
         if (nfc == null) return;
         try {
             if (cardWanted && nfc.isEnabled()) {
@@ -78,9 +107,7 @@ public class MainActivity extends Activity {
         if (id == null || id.length == 0) return;
         StringBuilder hex = new StringBuilder();
         for (byte b : id) hex.append(String.format(java.util.Locale.ROOT, "%02x", b));
-        try { new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 70).startTone(ToneGenerator.TONE_PROP_BEEP, 120); } catch (Exception ignored) { }
-        final String h = hex.toString();
-        runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.TFCal && TFCal.onCard && TFCal.onCard('" + h + "')", null); });
+        deliverCard(hex.toString());
     }
 
     private boolean isOwner() {
@@ -231,7 +258,7 @@ public class MainActivity extends Activity {
         super.onResume(); web.onResume(); web.resumeTimers(); hideBars(); readerMode(); applyLockTask();
         web.evaluateJavascript("window.TFCal && TFCal.resumed && TFCal.resumed()", null);
     }
-    @Override protected void onPause() { if (nfc != null) try { nfc.disableReaderMode(this); } catch (Exception ignored) { } web.onPause(); super.onPause(); }
+    @Override protected void onPause() { if (sp != null) { sp.stop(); sp = null; } if (nfc != null) try { nfc.disableReaderMode(this); } catch (Exception ignored) { } web.onPause(); super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
     @Override protected void onDestroy() { if (lan != null) lan.stop(); if (web != null) web.destroy(); super.onDestroy(); }
 
@@ -326,11 +353,22 @@ public class MainActivity extends Activity {
         /** Stand card reader (Sunmi SP over UART) probe; result goes to TFCal.onSpProbe(text). */
         @JavascriptInterface
         public void spProbe() {
+            probing = true;
+            runOnUiThread(() -> { if (sp != null) { sp.stop(); sp = null; } });   // the probe needs the port alone
             new Thread(() -> {
+                try { Thread.sleep(700); } catch (InterruptedException ignored) { }
                 final String r = SpProbe.run();
-                runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.TFCal && TFCal.onSpProbe && TFCal.onSpProbe(" + JSONObject.quote(r) + ")", null); });
+                probing = false;
+                runOnUiThread(() -> {
+                    if (web != null) web.evaluateJavascript("window.TFCal && TFCal.onSpProbe && TFCal.onSpProbe(" + JSONObject.quote(r) + ")", null);
+                    readerMode();
+                });
             }, "sp-probe").start();
         }
+
+        /** Stand card reader: "ok" when this app can use it, "none" otherwise. */
+        @JavascriptInterface
+        public String spState() { return SpReader.available(SP_PATH) ? "ok" : "none"; }
 
         @JavascriptInterface
         public void openNfcSettings() { runOnUiThread(() -> start(new Intent(Settings.ACTION_NFC_SETTINGS))); }
