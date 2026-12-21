@@ -44,6 +44,14 @@ public class MainActivity extends Activity {
         box.addView(title);
         box.addView(num);
         box.addView(help);
+        final TextView diag = text(appsState() + "\n구글 등록 서버 연결 확인 중…", 17, false, 0xFF8B95A1);
+        diag.setPadding(0, 36, 0, 0);
+        diag.setTextIsSelectable(true);
+        box.addView(diag);
+        new Thread(() -> {
+            final String net = netCheck();
+            runOnUiThread(() -> diag.setText(appsState() + "\n" + net));
+        }).start();
 
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER);
@@ -66,7 +74,11 @@ public class MainActivity extends Activity {
         row.addView(copy);
         row.addView(open);
         box.addView(row);
-        setContentView(box);
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setFillViewport(true);
+        sv.setBackgroundColor(Color.WHITE);
+        sv.addView(box);
+        setContentView(sv);
     }
 
     private TextView text(String s, int sp, boolean bold, int color) {
@@ -80,6 +92,49 @@ public class MainActivity extends Activity {
     }
 
     private String why = "";
+
+    private String appsState() {
+        StringBuilder b = new StringBuilder("진단\n");
+        String[][] apps = {{"com.google.android.gsf", "구글 서비스 프레임워크"}, {"com.google.android.gms", "Google Play 서비스"},
+                {"com.android.vending", "Play 스토어"}};
+        for (String[] a : apps) {
+            try {
+                android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(a[0], 0);
+                boolean on = pi.applicationInfo == null || pi.applicationInfo.enabled;
+                b.append(a[1]).append(": ").append(on ? "켜짐" : "사용 중지됨").append(" · ").append(pi.versionName).append('\n');
+            } catch (Exception e) {
+                b.append(a[1]).append(": 없음\n");
+            }
+        }
+        return b.toString().trim();
+    }
+
+    /** Can this device reach Google's check-in server, and is the clock right? */
+    private String netCheck() {
+        StringBuilder b = new StringBuilder();
+        String[] hosts = {"https://android.clients.google.com/checkin", "https://www.google.com/generate_204"};
+        long skew = Long.MIN_VALUE;
+        for (String h : hosts) {
+            try {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(h).openConnection();
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(8000);
+                c.setInstanceFollowRedirects(false);
+                int code = c.getResponseCode();
+                long d = c.getHeaderFieldDate("Date", 0);
+                if (d > 0 && skew == Long.MIN_VALUE) skew = (System.currentTimeMillis() - d) / 1000;
+                c.disconnect();
+                b.append(java.net.URI.create(h).getHost()).append(": 연결됨 (HTTP ").append(code).append(")\n");
+            } catch (javax.net.ssl.SSLException e) {
+                b.append(java.net.URI.create(h).getHost()).append(": 보안 연결 실패 — 회사망이 가로채거나 기기 시간이 틀림 (").append(e.getMessage()).append(")\n");
+            } catch (Exception e) {
+                b.append(java.net.URI.create(h).getHost()).append(": 연결 안 됨 — ").append(e.getClass().getSimpleName()).append(" (회사 와이파이 차단 가능성)\n");
+            }
+        }
+        if (skew != Long.MIN_VALUE)
+            b.append("기기 시간: ").append(Math.abs(skew) < 300 ? "맞음" : "틀림 — " + (skew > 0 ? skew + "초 빠름" : (-skew) + "초 느림")).append('\n');
+        return b.toString().trim();
+    }
 
     private String gsfId() {
         try {
