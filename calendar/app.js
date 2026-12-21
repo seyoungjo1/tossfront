@@ -91,6 +91,8 @@
     W = land ? 1280 : 800; H = land ? 800 : 1280;
     var k = Math.min(w / W, h / H), st = $('stage');
     st.style.transform = 'translate(' + ((w - W * k) / 2 + shift[0]) + 'px,' + ((h - H * k) / 2 + shift[1]) + 'px) scale(' + k + ')';
+    var fsx = $('fsStage');
+    if (fsx) { fsx.style.width = W + 'px'; fsx.style.height = H + 'px'; fsx.style.transform = 'translate(' + (w - W * k) / 2 + 'px,' + (h - H * k) / 2 + 'px) scale(' + k + ')'; }
   }
   var resizeT = 0;
   addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { var was = W; fit(); if (W !== was) render(); else renderMonth(); }, 100); });
@@ -101,6 +103,8 @@
   function tick() {
     var now = new Date();
     $('time').textContent = hm(now);
+    if (!$('fs').hidden) $('fsTime').textContent = hm(now);
+    else if (peekUntil && Date.now() >= peekUntil) { peekUntil = 0; renderBanner(); }
     var h = now.getHours(), f = +S.dimFrom, t = +S.dimTo;
     var night = f !== t && (f < t ? h >= f && h < t : h >= f || h < t);
     sleepTick(now, night && Date.now() > wakeUntil);
@@ -108,7 +112,7 @@
     if (h === 4 && now.getMinutes() === 0 && performance.now() > 3600000 && $('sheet').hidden) { location.reload(); return; }
     if (ymd(now) !== lastDay) {
       lastDay = ymd(now); viewMonth = new Date(now.getFullYear(), now.getMonth(), 1); selDay = dayStart(now); render();
-    } else if (now.getMinutes() !== lastMin) { renderBanner(); renderHero(); renderToday(); }
+    } else if (now.getMinutes() !== lastMin) { if (S.theme === 'auto') applyTheme(); renderBanner(); renderHero(); renderToday(); }
     lastMin = now.getMinutes();
   }
   function renderHead() {
@@ -149,8 +153,34 @@
       if (obj.hash) dataHash = String(obj.hash);
       if (obj.updatedAt) srcUpdated = +obj.updatedAt;
     }
-    var r = window.Domino.normalize(obj, S.map); EVENTS = r.events; COLUMNS = r.columns;
+    var r = window.Domino.normalize(obj, S.map); CAL_EVENTS = r.events; COLUMNS = r.columns;
+    mergeEvents();
     applyHolidays(obj && typeof obj === 'object' ? obj.holidays : null);
+  }
+  /* 그룹웨어 일정(CAL_EVENTS) + 등록 사이트에서 넣은 일정(MANUAL_EVENTS) */
+  var CAL_EVENTS = [], MANUAL_EVENTS = [];
+  function mergeEvents() {
+    EVENTS = CAL_EVENTS.concat(MANUAL_EVENTS).sort(function (a, b) { return (a.start - b.start) || a.title.localeCompare(b.title); });
+    learnNames(EVENTS);
+  }
+  /* 등록 사이트(calendar/admin)의 일정: {id, title, date, endDate?, allDay, start?, end?, location?} */
+  function manualToEvents(items) {
+    var out = [];
+    (items || []).forEach(function (it, i) {
+      if (!it || !it.title || !/^\d{4}-\d{2}-\d{2}$/.test(it.date || '')) return;
+      var d = it.date.split('-').map(Number), ed = /^\d{4}-\d{2}-\d{2}$/.test(it.endDate || '') ? it.endDate.split('-').map(Number) : d;
+      var allDay = it.allDay !== false || !it.start, st, en;
+      if (allDay) { st = new Date(d[0], d[1] - 1, d[2]); en = new Date(ed[0], ed[1] - 1, ed[2] + 1); }
+      else {
+        var a = String(it.start).split(':').map(Number), b = String(it.end || it.start).split(':').map(Number);
+        st = new Date(d[0], d[1] - 1, d[2], a[0], a[1] || 0); en = new Date(ed[0], ed[1] - 1, ed[2], b[0], b[1] || 0);
+        if (en <= st) en = new Date(st.getTime() + 3600000);
+      }
+      var cat = window.Domino.catOf ? window.Domino.catOf(it.title) : { k: '기타', c: '#3182f6' };
+      out.push({ id: 'm:' + (it.id || i), title: String(it.title), start: st, end: en, allDay: allDay, location: String(it.location || ''),
+        people: [], cat: cat.k, color: cat.c, cols: {}, manual: true });
+    });
+    return out;
   }
   /* 공휴일: PC(dswcal)가 공식 API(한국천문연구원 특일 정보)에서 받아 일정과 함께 보낸 해는 그것으로 통째로 바꾸고,
      그 밖의 해는 앱에 들어 있는 표(holidays.js)를 쓴다 */
@@ -243,9 +273,27 @@
       renderMemo();
     });
   }
+  function manualUrl() { var b = boardBase(); return b ? b + '/manual/v.json' : ''; }
+  function fetchManual() {
+    var mu = manualUrl();
+    if (!mu) { if (MANUAL_EVENTS.length) { MANUAL_EVENTS = []; mergeEvents(); render(); } return Promise.resolve(); }
+    return fetch(bust(mu), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
+      var it = v && v.items;
+      it = Array.isArray(it) ? it : it && typeof it === 'object' ? Object.keys(it).map(function (k) { return it[k]; }) : [];
+      var sig = JSON.stringify(it);
+      if (sig === fetchManual.sig) return;
+      fetchManual.sig = sig;
+      MANUAL_EVENTS = manualToEvents(it); mergeEvents(); render();
+      try { localStorage.setItem('tfcal.manual', JSON.stringify({ url: S.url, items: it })); } catch (e) { /* 무시 */ }
+    }).catch(function () {
+      if (!MANUAL_EVENTS.length) {
+        try { var c = JSON.parse(localStorage.getItem('tfcal.manual') || 'null'); if (c && c.url === S.url) { MANUAL_EVENTS = manualToEvents(c.items); mergeEvents(); render(); } } catch (e) { /* 무시 */ }
+      }
+    });
+  }
   function poll() {
     clearTimeout(pollT);
-    fetchMemo();
+    fetchMemo(); fetchManual();
     var p;
     if (!S.url) p = fetchFull();                          // 랜으로 받은 것이 있으면 그것, 없으면 예시
     else if (metaMode === false && Date.now() - metaTried < 3600000) p = fetchFull();   // Meta 가 없던 주소도 1시간마다 다시 확인
@@ -292,47 +340,127 @@
   var rolling = true;                                  // 기본: 이번 주부터 5주. ‹ › 를 누르면 달 단위로 본다
   function render() { renderHead(); renderBanner(); renderHero(); renderMemo(); renderAway(); renderToday(); renderUpcoming(); renderMonth(); status(); }
 
-  /* ── 휴가중 · 출장중 ── 오늘 일정 제목에 이름(설정 '내 이름')과 함께
-       '휴가' · '연차' · '반차' 가 있으면 휴가중, '출장' 이 있으면 출장중 (괄호 모양 등은 따지지 않는다).
-     시간이 적힌 일정(반차 등)은 그 시간 안에만. 종일로 적힌 반차는 제목의 '오전'(~13시) · '오후'(13시~)로 판단 */
+  /* ── 일정 제목 읽기 (실제 그룹웨어 일정 342건을 보고 정한 규칙) ──────────────────────────────
+     종류  '출장' → 출장 · '휴가 · 연차 · 반차 · 병역훈련 · 예비군' → 휴가 · '교육 · 과정 · 연수 · 창혜원 · 세미나' → 교육
+           (둘 이상이면 출장 > 휴가 > 교육). 사람 이름이 하나도 없으면 단체 일정으로 보고 종류를 붙이지 않는다.
+     사람  작성자 칸($153)은 본인이 아닐 때가 있어(대신 등록) 쓰지 않는다. 일정에 나오는 직원 이름(작성자 칸 · '휴가(이름…)' 의 이름)을
+           모아 두고 그 이름이 제목에 있는지로 찾는다. 사전에 없으면 괄호 안의 한글 세 글자를 이름으로 본다. 여러 명도 나눈다.
+     오전 · 오후  반차가 종일(04~20시)로 잘못 들어간 일이 많아, 제목에 오전/오후가 있으면 오전 = 13시까지 · 오후 = 13시부터로 보고
+           적힌 시간이 그럴듯할 때(오전은 11~14시에 끝남 · 오후는 11~15시에 시작)만 그 시간을 쓴다.
+     용무  제목에서 종류 단어 · 이름 · 괄호 · '_' 를 뺀 나머지 (예: 출장(조세영_종로 원가마감) → 종로 원가마감) */
+  var KIND = { trip: /출장/, leave: /휴가|연차|반차|병역훈련|예비군/, edu: /교육|과정|연수|창혜원|세미나|아카데미/ };
+  var KIND_NAME = { leave: '휴가', trip: '출장', edu: '교육' };
+  var NOT_NAME = /^(오전|오후|반차|창혜원|휴가|출장|교육|연차|과정|참석|방문|점검|미팅|회의|공장|센터|본사|사업장|업체)$/;
+  var NAMES = {};
+  function learnNames(list) {
+    NAMES = {};
+    list.forEach(function (e) {
+      (e.people || []).forEach(function (p) { if (/^[가-힣]{3}$/.test(p)) NAMES[p] = 1; });
+      var m = /^\s*[가-힣]*(?:휴가|연차|반차|출장|교육)\s*[(\[（]\s*([가-힣]{3})(?=[\s_,)\]）/&·])/.exec(e.title || '');
+      if (m && !NOT_NAME.test(m[1])) NAMES[m[1]] = 1;
+      e._cls = null;
+    });
+    if (S.me) NAMES[String(S.me).trim()] = 1;
+  }
+  function namesIn(t) {
+    var out = Object.keys(NAMES).filter(function (n) { return t.indexOf(n) >= 0; });
+    if (!out.length) {
+      var m = /[(\[（]([^)\]）]*)[)\]）]/.exec(t);
+      if (m) m[1].split(/[\s_,/&·]+/).forEach(function (x) { if (/^[가-힣]{3}$/.test(x) && !NOT_NAME.test(x) && out.indexOf(x) < 0) out.push(x); });
+    }
+    return out.sort(function (a, b) { return t.indexOf(a) - t.indexOf(b); });
+  }
+  function classify(e) {
+    if (e._cls) return e._cls;
+    var t = e.title || '', kind = KIND.trip.test(t) ? 'trip' : KIND.leave.test(t) ? 'leave' : KIND.edu.test(t) ? 'edu' : '';
+    var names = kind ? namesIn(t) : [];
+    if (!names.length) kind = '';
+    var half = !kind ? '' : /오전/.test(t) ? 'am' : /오후/.test(t) ? 'pm' : '';
+    var detail = t;
+    names.forEach(function (n) { detail = detail.split(n).join(' '); });
+    detail = detail.replace(/근속휴가|연중휴가|휴가|연차|출장|오전반차|오후반차|반차|오전|오후/g, ' ')
+      .replace(kind === 'edu' ? /교육/g : /$^/, ' ').replace(/[()（）\[\]_,·/&:]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (kind === 'leave' && /병역훈련|예비군/.test(t)) detail = detail || '병역훈련';
+    return (e._cls = { kind: kind, names: names, half: half, detail: detail });
+  }
+  /* 그 일정이 실제로 자리를 비우는 시간 [from, to) — 오전 · 오후 반차를 바로잡는다 */
+  function awayRange(e, day) {
+    var c = classify(e), sp = span(e), from = sp[0], to = sp[1], d0 = dayStart(day), H = 3600000;
+    // 휴가 · 출장 · 교육에 적힌 시간은 그룹웨어 기본값(10~11시 등)인 일이 많아 믿지 않는다 → 그 날(들) 하루 종일.
+    // 시간을 보는 것은 반차뿐: 오전 · 오후가 있으면 아래 규칙, '반차' 만 있으면 적힌 시간
+    if (c.kind && !c.half && !(/반차/.test(e.title) && !e.allDay)) {
+      return [dayStart(sp[0]), addDays(dayStart(new Date(sp[1] - 1)), 1)];
+    }
+    if (c.half === 'am') {
+      var endOk = !e.allDay && e.end && e.end.getHours() >= 11 && e.end.getHours() <= 14;
+      from = sameDay(sp[0], d0) && !e.allDay ? sp[0] : d0; to = endOk ? e.end : new Date(d0.getTime() + 13 * H);
+    } else if (c.half === 'pm') {
+      var stOk = !e.allDay && e.start.getHours() >= 11 && e.start.getHours() <= 15;
+      from = stOk ? e.start : new Date(d0.getTime() + 13 * H); to = addDays(d0, 1);
+    }
+    return [from, to];
+  }
+  function awayText(e, day) {
+    var c = classify(e), r = awayRange(e, day);
+    var whole = r[0].getHours() === 0 && r[0].getMinutes() === 0 && r[1].getHours() === 0 && r[1].getMinutes() === 0;   // 하루 단위
+    if (c.half) return (c.half === 'am' ? '오전' : '오후') + (!e.allDay && !whole ? ' ' + hm(r[0]) + '~' + hm(r[1]) : '');
+    if (!whole) return hm(r[0]) + '~' + hm(r[1]);
+    var last = addDays(r[1], -1);
+    return sameDay(last, day) ? '' : '~' + md(last);
+  }
+  /* 내 상태: 오늘 일정 중 내 이름이 든 휴가 · 출장 · 교육 (지금 그 시간 안인 것). 휴가 > 출장 > 교육 */
   function myStatus(now) {
-    var me = String(S.me || '').trim(), found = null;
+    var me = String(S.me || '').trim(), found = null, rank = { leave: 3, trip: 2, edu: 1 };
     if (!me) return null;
     eventsOn(now).forEach(function (e) {
-      var t = e.title || '';
-      if (t.indexOf(me) < 0) return;                                              // 제목에 이름이 있을 때만 (작성자 칸은 보지 않는다)
-      var kind = /출장/.test(t) ? 'trip' : /휴가|연차|반차/.test(t) ? 'leave' : '';
-      if (!kind) return;
-      var sp = span(e), from = sp[0], to = sp[1];
-      if (e.allDay && /반차/.test(t) && sameDay(from, addDays(to, -1))) {          // 종일로 적힌 반차: 오전 · 오후로
-        var d0 = dayStart(now);
-        if (/오전/.test(t)) { from = d0; to = new Date(d0.getTime() + 13 * 3600000); }
-        else if (/오후/.test(t)) { from = new Date(d0.getTime() + 13 * 3600000); to = addDays(d0, 1); }
-      }
-      if (now < from || now >= to) return;
-      var timed = !e.allDay || to - from < 86400000;
-      var until = timed ? hm(to) + '까지' : sameDay(addDays(to, -1), now) ? '오늘까지' : md(addDays(to, -1)) + '까지';
-      // 제목에서 종류 · 이름 · 괄호를 빼고 남는 것(행선지 · 오전/오후 등)을 덧붙인다
-      var detail = t.replace(new RegExp(me, 'g'), ' ').replace(/휴가|연차|출장/g, ' ').replace(/[()（）\[\]_,·\/]/g, ' ').replace(/\s+/g, ' ').trim();
-      var st = { kind: kind, name: me, detail: detail, until: until, e: e };
-      if (!found || (found.kind === 'trip' && kind === 'leave')) found = st;
+      var c = classify(e);
+      if (!c.kind || c.names.indexOf(me) < 0) return;
+      var r = awayRange(e, now);
+      if (now < r[0] || now >= r[1]) return;
+      var timed = r[1] - r[0] < 86400000 - 60000;
+      var until = timed ? hm(r[1]) + '까지' : sameDay(addDays(r[1], -1), now) ? '오늘까지' : md(addDays(r[1], -1)) + '까지';
+      var st = { kind: c.kind, name: me, detail: c.detail + (c.half ? (c.detail ? ' · ' : '') + (c.half === 'am' ? '오전' : '오후') : ''),
+        until: until, e: e, from: r[0], to: r[1] };
+      if (!found || rank[c.kind] > rank[found.kind]) found = st;
     });
     return found;
   }
   var ICONS = {
+    edu: '<svg viewBox="0 0 24 24"><path d="M2.5 9 12 4.5 21.5 9 12 13.5z"/><path d="M6.5 11v4.6c0 1.2 2.5 2.9 5.5 2.9s5.5-1.7 5.5-2.9V11"/><path d="M21.5 9v5.5"/></svg>',
     leave: '<svg viewBox="0 0 24 24"><circle cx="16.5" cy="6.5" r="2.6"/><path d="M3 20c2-1.4 4-1.4 6 0s4 1.4 6 0 4-1.4 6 0"/><path d="M8.5 16.5c.2-3.6 1.2-6.6 3-9"/><path d="M4.5 9.5c2.6-2.6 6.4-2.9 8.9-.6M13.4 8.9c-2.9-.9-5.6.6-6.6 3.1"/></svg>',
     trip: '<svg viewBox="0 0 24 24"><path d="M10.2 13.8 4 12.6l-1.2 1.2 5.3 2.6 2.6 5.3 1.2-1.2-1.2-6.2 4.6-4.6 3.9 7.1 1.4-1.4-1.6-9.7 2.5-2.5a1.6 1.6 0 0 0-2.3-2.3l-2.5 2.5-9.7-1.6-1.4 1.4 7.1 3.9z"/></svg>',
   };
+  /* ── 휴가중 · 출장중 · 교육중: 화면 전체 색이 바뀌고, 아래쪽에 달력 하나 ── 누르면 1분 동안 일정판을 보여 준다 */
+  var peekUntil = 0;
+  var STATUS_TEXT = { leave: '휴가중입니다', trip: '출장중입니다', edu: '교육중입니다' };
   function renderBanner() {
-    var el = $('banner'), st = myStatus(new Date());
-    if (!st) { el.className = 'banner'; el.innerHTML = ''; el.onclick = null; return; }
-    el.className = 'banner on ' + st.kind;
-    var sub = [st.name, st.until];
-    if (st.detail) sub.push(st.detail);
-    el.innerHTML = '<span class="b-ic">' + ICONS[st.kind] + '</span><span class="b-tx"><b>' + (st.kind === 'trip' ? '출장중입니다' : '휴가중입니다') + '</b>' +
-      '<small>' + esc(sub.join(' · ')) + '</small></span>';
-    el.onclick = function () { openEvent(st.e); };
+    var el = $('fs'), now = new Date(), st = myStatus(now);
+    var show = !!st && Date.now() >= peekUntil;
+    el.hidden = !show;
+    document.body.classList.toggle('fs-on', show);
+    if (!show) return;
+    el.className = 'fs ' + st.kind;
+    $('fsDate').textContent = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 ' + DOW[now.getDay()] + '요일';
+    $('fsTime').textContent = hm(now);
+    $('fsIc').innerHTML = ICONS[st.kind];
+    $('fsTitle').textContent = STATUS_TEXT[st.kind];
+    $('fsDetail').textContent = st.detail || '';
+    $('fsDetail').hidden = !st.detail;
+    $('fsWho').textContent = st.name + ' · ' + st.until;
+    // 아래 달력: 이번 달, 휴가 · 출장 · 교육 기간을 칠한다 (오늘은 동그라미)
+    var y = now.getFullYear(), m = now.getMonth(), first = new Date(y, m, 1), start = addDays(first, -first.getDay());
+    var weeks = Math.ceil((first.getDay() + new Date(y, m + 1, 0).getDate()) / 7), h = '';
+    var a = dayStart(st.from), b = dayStart(new Date(st.to - 1));
+    for (var i = 0; i < weeks * 7; i++) {
+      var d = addDays(start, i), cls = 'fd' + (d.getMonth() !== m ? ' out' : '') + (i % 7 === 0 || holiday(d) ? ' sun' : i % 7 === 6 ? ' sat' : '');
+      if (d >= a && d <= b) cls += ' in' + (sameDay(d, a) ? ' s' : '') + (sameDay(d, b) ? ' e' : '');
+      if (sameDay(d, now)) cls += ' today';
+      h += '<span class="' + cls + '"><b>' + d.getDate() + '</b></span>';
+    }
+    $('fsMonth').textContent = y + '년 ' + (m + 1) + '월';
+    $('fsGrid').innerHTML = h;
   }
+  $('fs').addEventListener('click', function () { peekUntil = Date.now() + 60000; renderBanner(); });
 
   /* ── 절전 (기본 저녁 7시 ~ 아침 7시) ── 밝기를 최소로 낮추고 검은 화면에 흐린 시계만. 만지면 1분 동안 깨어난다 */
   var sleeping = false, wakeUntil = 0;
@@ -374,6 +502,14 @@
     box.scrollTop = 0; memoPage = 0;
   }
   setInterval(function () {
+    ['todayList', 'todayAway'].forEach(function (id) {
+      var b = $(id);
+      if (!b || b.scrollHeight <= b.clientHeight + 4) return;
+      var top = b.scrollTop + b.clientHeight - 6;
+      b.scrollTo({ top: top >= b.scrollHeight - 4 ? 0 : top, behavior: 'smooth' });
+    });
+  }, 6000);
+  setInterval(function () {
     var box = $('memoList');
     if (!box || box.scrollHeight <= box.clientHeight + 4) return;
     memoPage++;
@@ -413,7 +549,8 @@
   }
 
   /* 오늘 휴가·출장·교육으로 자리에 없는 사람 */
-  function renderAway() {
+  function renderAway() { var el = $('away'); if (el) el.innerHTML = ''; return; }
+  function renderAwayOld() {
     var el = $('away'), seen = {}, out = [];
     eventsOn(new Date()).forEach(function (e) {
       if (!AWAY_CATS[e.cat]) return;
@@ -458,18 +595,46 @@
     return b;
   }
   function renderToday() {
-    var now = new Date(), list = eventsOn(now).sort(byDay), box = $('todayList');
-    $('todayCount').textContent = list.length ? list.length : '';
+    var now = new Date(), all = eventsOn(now).sort(byDay), box = $('todayList'), side = $('todayAway');
+    var plain = [], groups = { leave: [], trip: [], edu: [] };
+    all.forEach(function (e) {
+      var c = classify(e);
+      if (!c.kind) { plain.push(e); return; }
+      var note = [c.detail, awayText(e, now)].filter(Boolean).join(' · ');
+      c.names.forEach(function (n) { groups[c.kind].push({ e: e, name: n, note: note }); });
+    });
+    $('todayCount').textContent = plain.length ? plain.length : '';
     box.innerHTML = '';
-    if (!list.length) { box.innerHTML = '<div class="empty">오늘은 일정이 없습니다</div>'; return; }
-    list.forEach(function (e) {
+    if (!plain.length) box.innerHTML = '<div class="empty">오늘 다른 일정은 없습니다</div>';
+    plain.forEach(function (e) {
       var sp = span(e), cls = '';
       if (!e.allDay) cls = now >= sp[1] ? 'done' : now >= sp[0] ? 'now' : '';
       box.appendChild(row(e, now, cls));
     });
-    var y = 0, kids = box.children;                // 끝난 시간 일정이 위에 쌓이면 지금 것이 보이게
-    for (var i = 0; i < kids.length; i++) { if (kids[i].classList.contains('done')) y = kids[i].offsetTop + kids[i].offsetHeight - box.offsetTop; }
-    box.scrollTop = Math.max(0, y - 40);
+    side.innerHTML = '';
+    var any = false;
+    ['leave', 'trip', 'edu'].forEach(function (k) {
+      var g = groups[k];
+      if (!g.length) return;
+      any = true;
+      var wrap = document.createElement('div');
+      wrap.className = 'grp ' + k;
+      wrap.innerHTML = '<div class="gh"><i></i>' + KIND_NAME[k] + ' <b>' + g.length + '</b></div>';
+      g.forEach(function (x) {
+        var b = document.createElement('button');
+        b.className = 'gp';
+        b.innerHTML = '<span>' + esc(x.name) + '</span>' + (x.note ? '<small>' + esc(x.note) + '</small>' : '');
+        b.addEventListener('click', function () { openEvent(x.e); });
+        wrap.appendChild(b);
+      });
+      side.appendChild(wrap);
+    });
+    if (!any) side.innerHTML = '<div class="empty small">오늘 휴가 · 출장 · 교육 없음</div>';
+    // 한쪽이 비면 다른 쪽이 전체 폭을 쓴다
+    var tg = box.parentNode;
+    tg.classList.toggle('only-side', !plain.length && any);
+    tg.classList.toggle('only-main', !!plain.length && !any);
+    box.scrollTop = 0; side.scrollTop = 0;
   }
   function renderUpcoming() {
     var box = $('upList'), today = dayStart(new Date()), out = [];
@@ -538,7 +703,7 @@
       }
     });
     var land = document.body.classList.contains('land');
-    var TOP = land ? 34 : 38, LH = land ? 24 : 25, max = Math.max(1, Math.floor((wk.clientHeight - TOP - 2) / LH));
+    var TOP = land ? 34 : 36, LH = land ? 24 : 21, max = Math.max(1, Math.floor((wk.clientHeight - TOP - 2) / LH));
     var used = [0, 0, 0, 0, 0, 0, 0];
     segs.forEach(function (s) { for (var c = s.a; c <= s.b; c++) used[c] = Math.max(used[c], s.lane + 1); });
     var hidden = [0, 0, 0, 0, 0, 0, 0];
@@ -655,15 +820,15 @@
     openSheet('<h2>설정</h2><div class="form">' + '<div class="help" style="margin-top:0">공휴일: ' + esc(holTxt) + '</div>' +
       '<label>일정판 주소 (보드 이름)</label><input id="fUrl" placeholder="보드 이름 12자 (예: k3f9x2m7q8ab) 또는 전체 주소" value="' + esc(S.url) + '" autocapitalize="off" autocorrect="off" spellcheck="false">' +
       '<div class="help">PC 의 dswcal(cert.bat 화면 → 토스 프론트 일정판)에 나온 <b>보드 이름</b>만 넣으면 됩니다 (일정판 전용 Firebase). 1분마다 바뀜 표시와 메모를 보고, 일정이 바뀌었을 때만 전체를 받습니다. 랜 케이블로만 받으면 비워 두세요.</div>' +
-      '<label>화면</label><div class="row3">' + sel('fTheme', S.theme, [['light', '밝은 화면'], ['dark', '어두운 화면']]) +
+      '<label>화면</label><div class="row3">' + sel('fTheme', S.theme, [['light', '밝은 화면'], ['dark', '어두운 화면'], ['auto', '자동 (18~7시 어둡게)']]) +
       sel('fLayout', S.layout, [['auto', '방향 자동'], ['port', '세로'], ['land', '가로']]) +
       '<input id="fRef" type="number" min="1" max="120" value="' + esc(S.refreshMin) + '" title="새로 받기 간격(분)"></div>' +
       '<div class="help">세 번째 칸은 새로 받기 간격(분)입니다.</div>' +
       '<label>절전 (시작 시 · 끝 시, 같으면 끔) · 모서리 둥글기(px)</label><div class="row3"><input id="fDimFrom" type="number" min="0" max="23" value="' + esc(S.dimFrom) + '">' +
       '<input id="fDimTo" type="number" min="0" max="23" value="' + esc(S.dimTo) + '"><input id="fCorner" type="number" min="0" max="120" value="' + esc(S.corner) + '"></div>' +
       '<div class="help">절전 시간에는 밝기를 최소로 낮추고 검은 화면에 흐린 시계만 보여 줍니다. 만지면 1분 동안 켜집니다. 모서리는 화면 모서리에 딱 맞을 때까지 조절하세요.</div>' +
-      '<label>휴가중 · 출장중 표시할 이름</label><input id="fMe" value="' + esc(S.me) + '" placeholder="예: 조세영">' +
-      '<div class="help">오늘 일정 제목에 이 이름과 \'휴가 · 연차 · 반차\' 가 함께 있으면 \'휴가중입니다\', \'출장\' 이 함께 있으면 \'출장중입니다\' 를 위쪽에 띄웁니다. 반차는 일정 시간(종일이면 오전 · 오후)으로 판단합니다. 비우면 띄우지 않습니다.</div>' +
+      '<label>휴가중 · 출장중 · 교육중 표시할 이름</label><input id="fMe" value="' + esc(S.me) + '" placeholder="예: 조세영">' +
+      '<div class="help">오늘 일정 제목에 이 이름과 휴가(연차 · 반차) · 출장 · 교육이 함께 있으면 화면 전체를 \'휴가중입니다\' · \'출장중입니다\' · \'교육중입니다\' 로 바꿉니다 (누르면 1분 동안 일정판). 반차는 오전 · 오후로 판단합니다. 비우면 띄우지 않습니다.</div>' +
       '<label>날씨 지역 (이름 · 위도 · 경도)</label><div class="row3"><input id="fPlace" value="' + esc(S.place) + '"><input id="fLat" value="' + esc(S.lat) + '"><input id="fLon" value="' + esc(S.lon) + '"></div>' +
       '<label>칸 지정 (제목 · 시작 · 끝) — 보통은 자동</label><div class="row3">' + sel('fTitle', S.map.title, colPairs) + sel('fStart', S.map.start, colPairs) + sel('fEnd', S.map.end, colPairs) + '</div>' +
       '<div style="margin-top:8px">' + sel('fLoc', S.map.location, [['', '장소 칸: 자동']].concat(colPairs.slice(1))) + '</div>' +
@@ -715,16 +880,24 @@
     $('aSys').addEventListener('click', function () { APP.openSettings(); });
   }
   $('openSettings').addEventListener('click', openSettings);
+  var MOON_IC = '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>';
+  var SUN_IC = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>';
+  $('themeBtn').addEventListener('click', function () { S.theme = isDark() ? 'light' : 'dark'; saveSettings(S); applyTheme(); });
   (function () {                                       // 설정 단추를 못 찾을 때: 시계를 3초 누르고 있으면 열린다
     var t = 0;
     $('time').addEventListener('pointerdown', function () { t = setTimeout(openSettings, 3000); });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (n) { $('time').addEventListener(n, function () { clearTimeout(t); }); });
   })();
   function applyCorner() { document.documentElement.style.setProperty('--corner', Math.max(0, Math.min(120, +S.corner || 0)) + 'px'); }
+  function isDark() {
+    if (S.theme === 'auto') { var h = new Date().getHours(); return h >= 18 || h < 7; }
+    return S.theme === 'dark';
+  }
   function applyTheme() {
     applyCorner();
-    document.body.classList.toggle('dark', S.theme === 'dark');
-    document.querySelector('meta[name=theme-color]').setAttribute('content', S.theme === 'dark' ? '#101013' : '#f2f4f6');
+    document.body.classList.toggle('dark', isDark());
+    document.querySelector('meta[name=theme-color]').setAttribute('content', isDark() ? '#101013' : '#f2f4f6');
+    var tb = $('themeBtn'); if (tb) tb.innerHTML = isDark() ? SUN_IC : MOON_IC;
   }
 
   // ── 날씨 (Open-Meteo, 키 없음) — tv-dashboard 쉬는 화면과 같은 문구·아이콘 ──

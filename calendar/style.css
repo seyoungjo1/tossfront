@@ -28,12 +28,12 @@ svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2
 #stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: grid; gap: 14px; padding: 26px 26px 12px; }
 body.port #stage { width: 800px; height: 1280px;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto auto auto auto minmax(0, 1fr) auto;
-  grid-template-areas: "hd" "banner" "hero" "away" "agenda" "month" "ft"; }
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "hd" "hero" "agenda" "month" "ft"; }
 body.land #stage { width: 1280px; height: 800px; column-gap: 18px;
   grid-template-columns: 468px minmax(0, 1fr);
-  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
-  grid-template-areas: "hd month" "banner month" "hero month" "away month" "agenda month" "ft month"; }
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "hd month" "hero month" "agenda month" "ft month"; }
 .hd { grid-area: hd; } .top2 { grid-area: hero; } .away { grid-area: away; } .agenda { grid-area: agenda; } .month { grid-area: month; } .ft { grid-area: ft; }
 .card { background: var(--card); border-radius: 24px; box-shadow: var(--shadow); min-height: 0; }
 
@@ -195,7 +195,7 @@ body.port .hero .chip { font-size: 17px; }
 body.port .hero .ti { font-size: 33px; }
 body.port .hero .mt { font-size: 19px; }
 body.port .away .p { font-size: 18px; }
-body.port .agenda { max-height: 400px; }
+body.port .agenda { height: 300px; max-height: none; }   /* 오늘 일정은 3줄 높이로 고정 — 나머지는 달력이 쓴다 */
 body.port #upHead, body.port #upList { display: none; }   /* 세로: 아래 달력이 다가오는 일정을 대신한다 */
 body.port #todayList { flex: 0 1 auto; }
 body.port .row .tm { font-size: 19px; }
@@ -205,8 +205,8 @@ body.port .rows.up .row .ti { font-size: 18px; }
 body.port .rows.up .row .tm { font-size: 16px; }
 body.port .dow { font-size: 15px; }
 body.port .dc .n { font-size: 17px; min-width: 30px; height: 30px; border-radius: 15px; }
-body.port .eb { height: 22px; line-height: 22px; font-size: 13.5px; border-radius: 6px; }
-body.port .eb.timed::before { top: 8px; }
+body.port .eb { height: 19px; line-height: 19px; font-size: 12.5px; border-radius: 5px; }
+body.port .eb.timed::before { top: 6.5px; }
 body.port .more { font-size: 13px; line-height: 22px; }
 .dc .mm { font-size: 12px; font-weight: 700; color: var(--blue); margin-left: 3px; vertical-align: 2px; }
 .m-nav .pill[hidden] { display: none; }
@@ -270,3 +270,86 @@ body.land .banner { padding: 18px 22px; }
 :root { --corner: 32px; }
 .corners { position: fixed; inset: 0; z-index: 100; pointer-events: none; border-radius: var(--corner); box-shadow: 0 0 0 200px #000; }
 html { background: #000; }
+
+.away { display: none !important; }            /* 오른쪽 '휴가 · 출장 · 교육' 칸이 대신한다 */
+
+/* ── 오늘 일정: 왼쪽 일정 · 오른쪽 휴가/출장/교육 ── */
+.tgrid { flex: 1 1 auto; display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 10px; min-height: 0; }
+.tgrid #todayList { min-height: 0; overflow: hidden; }
+.tside { min-height: 0; overflow: hidden; border-left: 1px solid var(--line); padding: 0 6px 0 14px; display: flex; flex-direction: column; gap: 12px; }
+.grp { --c: var(--blue); }
+.grp.leave { --c: #f04452; } .grp.trip { --c: #ff8a00; } .grp.edu { --c: #8b5cf6; }
+.gh { display: flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 750; color: var(--c); margin-bottom: 4px; }
+.gh i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); display: block; }
+.gh b { font-weight: 800; }
+.gp { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; padding: 5px 8px; border-radius: 10px; min-width: 0; }
+.gp:active { background: var(--hover); }
+.gp span { font-size: 19px; font-weight: 750; flex: none; }
+.gp small { font-size: 14px; color: var(--t3); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.empty.small { font-size: 15px; padding: 6px 0; }
+body.port .row { padding: 9px 14px; }
+body.land .tgrid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+
+/* ── 바닥 단추 ── */
+.ft-r { display: flex; align-items: center; gap: 4px; }
+.ft-btn.ic { width: 34px; height: 30px; display: grid; place-items: center; padding: 0; font-size: 17px; }
+
+/* ── 휴가중 · 출장중 · 교육중 (화면 전체) ── */
+.fs { position: fixed; inset: 0; z-index: 40; overflow: hidden; color: #fff; cursor: pointer; animation: fsIn .6s ease; }
+.fs[hidden] { display: none; }
+@keyframes fsIn { from { opacity: 0; } }
+.fs.leave { background: radial-gradient(120% 80% at 85% 0%, #ff9aa8 0%, rgba(255, 154, 168, 0) 55%), linear-gradient(160deg, #ff6b7f 0%, #f04452 45%, #b8245a 100%); }
+.fs.trip { background: radial-gradient(120% 80% at 85% 0%, #ffd27a 0%, rgba(255, 210, 122, 0) 55%), linear-gradient(160deg, #ffb13d 0%, #ff8a00 45%, #e2550a 100%); }
+.fs.edu { background: radial-gradient(120% 80% at 85% 0%, #c4a8ff 0%, rgba(196, 168, 255, 0) 55%), linear-gradient(160deg, #a37bff 0%, #8b5cf6 45%, #5b34c9 100%); }
+body.dark .fs { filter: brightness(.82) saturate(.95); }
+.fs::before, .fs::after { content: ''; position: absolute; border-radius: 50%; background: rgba(255, 255, 255, .10); pointer-events: none; }
+.fs::before { width: 70vmax; height: 70vmax; right: -30vmax; top: -34vmax; }
+.fs::after { width: 46vmax; height: 46vmax; left: -22vmax; top: 30vmax; background: rgba(255, 255, 255, .07); }
+.fs-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: flex; flex-direction: column; padding: 46px 52px 40px; z-index: 1; }
+.fs-top { display: flex; justify-content: space-between; font-size: 26px; font-weight: 700; opacity: .9; font-variant-numeric: tabular-nums; }
+.fs-top span:last-child { font-size: 34px; }
+.fs-mid { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; min-height: 0; }
+.fs-ic { width: 116px; height: 116px; border-radius: 36px; background: rgba(255, 255, 255, .2); display: grid; place-items: center;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .3), 0 18px 40px -18px rgba(0, 0, 0, .35); margin-bottom: 30px; }
+.fs-ic svg { width: 64px; height: 64px; stroke: #fff; stroke-width: 1.7; }
+.fs.trip .fs-ic svg { fill: #fff; stroke: none; }
+.fs-title { font-size: 108px; font-weight: 850; letter-spacing: -0.055em; line-height: 1.02; text-shadow: 0 4px 24px rgba(0, 0, 0, .12); }
+.fs-detail { font-size: 40px; font-weight: 750; margin-top: 22px; letter-spacing: -0.035em; opacity: .97; }
+.fs-who { font-size: 27px; font-weight: 650; margin-top: 14px; opacity: .85; }
+.fs-cal { background: rgba(255, 255, 255, .94); color: #191f28; border-radius: 34px; padding: 26px 26px 20px; box-shadow: 0 30px 60px -30px rgba(0, 0, 0, .45); }
+body.dark .fs-cal { background: rgba(20, 20, 26, .78); color: #f2f2f5; }
+.fs-mh { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; margin: 0 6px 12px; }
+.fs-dow, .fs-grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+.fs-dow span { text-align: center; font-size: 15px; font-weight: 700; color: #8b95a1; padding-bottom: 8px; }
+.fs-dow span:first-child { color: #f04452; } .fs-dow span:last-child { color: #3182f6; }
+.fd { height: 58px; display: grid; place-items: center; position: relative; }
+.fd b { position: relative; z-index: 1; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fd.sun b { color: #f04452; } .fd.sat b { color: #3182f6; }
+.fd.out { opacity: .3; }
+.fd.in::before { content: ''; position: absolute; left: 0; right: 0; top: 8px; bottom: 8px; background: var(--fc); opacity: .16; }
+.fd.in.s::before { left: 6px; border-radius: 21px 0 0 21px; } .fd.in.e::before { right: 6px; border-radius: 0 21px 21px 0; }
+.fd.in.s.e::before { border-radius: 21px; }
+.fd.in b { color: var(--fc); }
+.fd.today b { background: var(--fc); color: #fff !important; box-shadow: 0 6px 16px -6px var(--fc); }
+.fs.leave { --fc: #f04452; } .fs.trip { --fc: #f2730c; } .fs.edu { --fc: #7c4ff0; }
+.fs-hint { text-align: center; font-size: 17px; font-weight: 600; opacity: .75; margin-top: 18px; }
+body.land .fs-stage { display: grid; grid-template-columns: 1fr 520px; grid-template-rows: auto 1fr auto; column-gap: 40px; }
+body.land .fs-top { grid-column: 1 / 3; }
+body.land .fs-mid { grid-column: 1; grid-row: 2 / 4; }
+body.land .fs-cal { grid-column: 2; grid-row: 2; align-self: center; }
+body.land .fs-hint { grid-column: 2; grid-row: 3; }
+body.land .fs-title { font-size: 92px; }
+
+/* 휴가 · 출장 · 교육: 이름표로 나란히 (많아도 한눈에) */
+.grp { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.grp .gh { width: 100%; margin-bottom: 0; }
+.gp { width: auto; display: inline-flex; align-items: baseline; gap: 5px; padding: 6px 11px; border-radius: 999px;
+  background: color-mix(in srgb, var(--c) 10%, var(--card)); max-width: 100%; }
+.gp span { font-size: 17px; }
+.gp small { font-size: 13px; color: color-mix(in srgb, var(--c) 55%, var(--t2)); }
+.tside { gap: 10px; }
+.tgrid.only-side { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.tgrid.only-side #todayList { display: none; }
+.tgrid.only-side .tside { border-left: 0; padding-left: 8px; }
+.tgrid.only-main { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.tgrid.only-main .tside { display: none; }

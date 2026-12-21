@@ -26,8 +26,6 @@
     </div>
   </header>
 
-  <section class="banner" id="banner"></section>
-
   <section class="top2">
     <div class="hero" id="hero"></div>
     <div class="memo" id="memo"><div class="cap">메모 <b id="memoCount"></b></div><div class="ml" id="memoList"></div></div>
@@ -37,7 +35,7 @@
 
   <section class="card agenda">
     <div class="card-h"><h2>오늘 일정</h2><span class="cnt" id="todayCount"></span></div>
-    <div class="rows" id="todayList"></div>
+    <div class="tgrid"><div class="rows" id="todayList"></div><div class="tside" id="todayAway"></div></div>
     <div class="card-h sub" id="upHead"><h3>다가오는 일정</h3></div>
     <div class="rows up" id="upList"></div>
   </section>
@@ -58,7 +56,7 @@
 
   <footer class="ft">
     <span id="status">불러오는 중…</span>
-    <button class="ft-btn" id="openSettings">설정</button>
+    <span class="ft-r"><button class="ft-btn ic" id="themeBtn" aria-label="밝은/어두운 화면"></button><button class="ft-btn" id="openSettings">설정</button></span>
   </footer>
 </div>
 
@@ -71,6 +69,25 @@
 </div>
 
 <div class="dim" id="dim"></div>
+
+<!-- 휴가중 · 출장중 · 교육중: 화면 전체 -->
+<div class="fs" id="fs" hidden>
+  <div class="fs-stage" id="fsStage">
+    <div class="fs-top"><span id="fsDate"></span><span id="fsTime"></span></div>
+    <div class="fs-mid">
+      <div class="fs-ic" id="fsIc"></div>
+      <div class="fs-title" id="fsTitle"></div>
+      <div class="fs-detail" id="fsDetail"></div>
+      <div class="fs-who" id="fsWho"></div>
+    </div>
+    <div class="fs-cal">
+      <div class="fs-mh" id="fsMonth"></div>
+      <div class="fs-dow"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
+      <div class="fs-grid" id="fsGrid"></div>
+    </div>
+    <div class="fs-hint">화면을 누르면 1분 동안 일정판을 볼 수 있습니다</div>
+  </div>
+</div>
 
 <!-- 절전 화면 (저녁 7시 ~ 아침 7시): 검은 바탕에 흐린 시계만 -->
 <div class="sleep" id="sleep" hidden>
