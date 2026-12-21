@@ -27,7 +27,12 @@ echo "::notice title=TFCAL::ready='${ready}' console_errors=${errs} top='${top}'
 # 원인을 찾을 수 있게 앱 로그 끝부분을 결과 메모로도 남긴다 (로그 파일을 못 받는 곳에서도 보이게)
 tail -n 15 "$OUT/tfcal.log" | sed 's/%/%25/g' | while IFS= read -r line; do echo "::notice title=TFCAL-LOG::${line}"; done
 grep -E "chromium|WebView|AndroidRuntime|FATAL" "$OUT/logcat.txt" | grep -iE "error|fatal|exception" | tail -n 8 | while IFS= read -r line; do echo "::notice title=LOGCAT::${line}"; done
-[ -n "$ok" ] || { echo "::error::화면 준비 표시(TFCAL_READY)가 나오지 않았습니다"; exit 1; }
+if [ -z "$ok" ]; then
+  echo "::error::화면 준비 표시(TFCAL_READY)가 나오지 않았습니다"
+  echo "== 진단: 시스템 기록 줄 수 $(wc -l < "$OUT/logcat.txt"), 일정판 시작 요청 $(grep -c 'START u0.*kr.tossfront.calendar' "$OUT/logcat.txt"), bringBack $(grep -c bringBack "$OUT/logcat.txt"), covered $(grep -c covered "$OUT/logcat.txt")"
+  grep -E "kr.tossfront.calendar|TFCal|chromium" "$OUT/logcat.txt" | tail -n 25 | cut -c1-200
+  exit 1
+fi
 [ "$errs" = "0" ] || { echo "::error::화면 오류 ${errs}건"; grep "console ERROR" "$OUT/tfcal.log" | head -5 | sed 's/^/::error::/'; exit 1; }
 echo "$top" | grep -q kr.tossfront.calendar || { echo "::error::뒤로 가기 뒤 앱이 맨 위에 없습니다"; exit 1; }
 echo "모두 통과"
