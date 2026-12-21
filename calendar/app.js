@@ -1117,6 +1117,18 @@
   tick(); setInterval(tick, 1000);
   (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(function () { renderMonth(); });
   poll(); weather(true); wake(); syncLock();
+  /* 앱(APK)인데 기본 홈으로 지정돼 있지 않으면 한 번 묻는다 — 지정하면 동그라미(홈) 단추를 눌러도 일정판으로 돌아오고, 켜면 바로 뜬다 */
+  setTimeout(function () {
+    if (!APP || !APP.info) return;
+    var i = appInfo(), last = +(localStorage.getItem('tfcal.homeAsk') || 0);
+    if (i.isHome || Date.now() - last < 12 * 3600000 || !$('sheet').hidden) return;
+    localStorage.setItem('tfcal.homeAsk', String(Date.now()));
+    openSheet('<div class="pin"><div class="pin-ic"><svg viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h12V9.5"/></svg></div>' +
+      '<h2>일정판을 기본 화면으로</h2><div class="sub">지정하면 동그라미(홈) 단추를 눌러도 일정판으로 돌아오고,<br>전원을 켜면 바로 일정판이 뜹니다.<br>다음 창에서 <b>오늘의 일정</b>을 고르세요.</div>' +
+      '<div class="form"><div class="btns"><button id="hLater">나중에</button><button class="primary" id="hSet">기본 화면으로 지정</button></div></div></div>');
+    $('hLater').addEventListener('click', closeSheet);
+    $('hSet').addEventListener('click', function () { closeSheet(); APP.openHomeSettings(); });
+  }, 4000);
   addEventListener('online', function () { poll(); weather(true); });
   if (!APP && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(function () { /* 무시 */ });
