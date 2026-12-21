@@ -275,7 +275,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) hideBars(); }
+    @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) hideBars(); else if (!topResumed) covered("lost focus"); }
     // ── 잠금 화면 ── 홈 앱이 아니다. 풀면 스스로 물러나고(dismiss), 화면이 꺼졌다 켜지거나 풀림 시간이 끝나면 LockService 가 다시 앞으로 띄운다
     private boolean dismissing;
     /** Lock is off: the board is a dedicated always-on screen — leaving with ◀ ● ■ brings it straight back. */
@@ -284,13 +284,30 @@ public class MainActivity extends Activity {
     @Override protected void onStart() { super.onStart(); LockService.visible = true; LockService.cancel(this); dismissing = false; }
 
     // 최근 앱(■) 화면에서는 일정판이 멈추지(onStop) 않고 미리보기로 남는다 → 가려지기만 해도 0.3초 뒤 아직 앞이 아니면 다시 앞으로
-    private boolean resumed;
-    private final Runnable bringBack = () -> {
-        if (!resumed && (lockedState || kiosk) && !dismissing && !isFinishing()) {
-            try { startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); }
-            catch (Exception e) { LockService.showSoon(this); }
+    private boolean resumed, topResumed = true;
+    private int bringTries;
+    private final Runnable bringBack = new Runnable() {
+        @Override public void run() {
+            if ((resumed && topResumed) || !(lockedState || kiosk) || dismissing || isFinishing()) { bringTries = 0; return; }
+            Log.i(TAG, "bringBack try=" + bringTries + " resumed=" + resumed + " top=" + topResumed);
+            try { startActivity(new Intent(MainActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); }
+            catch (Exception e) { Log.w(TAG, "bringBack failed", e); LockService.showSoon(MainActivity.this); }
+            if (++bringTries < 8) ui.postDelayed(this, 500);   // 최근 앱 화면 등에서 한 번에 안 되면 몇 번 더
+            else bringTries = 0;
         }
     };
+
+    private void covered(String why) {
+        if (!(lockedState || kiosk) || dismissing) return;
+        Log.i(TAG, "covered: " + why);
+        ui.removeCallbacks(bringBack); bringTries = 0; ui.postDelayed(bringBack, 300);
+    }
+
+    @Override public void onTopResumedActivityChanged(boolean isTop) {
+        super.onTopResumedActivityChanged(isTop);
+        topResumed = isTop;
+        if (isTop) ui.removeCallbacks(bringBack); else covered("lost top");
+    }
 
     @Override protected void onStop() {
         LockService.visible = false;
@@ -309,10 +326,10 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume(); web.onResume(); web.resumeTimers(); hideBars(); readerMode(); applyLockTask();
         ui.removeCallbacks(barWatch); ui.post(barWatch);
-        resumed = true; ui.removeCallbacks(bringBack);
+        resumed = true; topResumed = true; ui.removeCallbacks(bringBack); bringTries = 0;
         web.evaluateJavascript("window.TFCal && TFCal.resumed && TFCal.resumed()", null);
     }
-    @Override protected void onPause() { resumed = false; ui.removeCallbacks(barWatch); ui.removeCallbacks(bringBack); ui.postDelayed(bringBack, 300); if (sp != null) { sp.stop(); sp = null; } if (nfc != null) try { nfc.disableReaderMode(this); } catch (Exception ignored) { } web.onPause(); super.onPause(); }
+    @Override protected void onPause() { resumed = false; ui.removeCallbacks(barWatch); covered("pause"); if (sp != null) { sp.stop(); sp = null; } if (nfc != null) try { nfc.disableReaderMode(this); } catch (Exception ignored) { } web.onPause(); super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
     @Override protected void onDestroy() { if (lan != null) lan.stop(); if (web != null) web.destroy(); super.onDestroy(); }
 

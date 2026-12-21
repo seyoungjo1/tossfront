@@ -42,9 +42,11 @@ for key in KEYCODE_HOME KEYCODE_APP_SWITCH; do
   done
   if [ -n "$back" ]; then echo "::notice title=KIOSK::$key 뒤 ${back}ms 만에 일정판이 다시 맨 앞"
   else echo "::error::$key 뒤 8초 안에 일정판이 돌아오지 않았습니다 (맨 앞: $(top))"; fail=1; fi
+  echo "  ($key 뒤) $(adb logcat -d -s TFCal | grep -E 'covered|bringBack' | tail -n 3 | tr '\n' ' ' | cut -c1-300)"
   sleep 2
 done
 shot k4
 adb logcat -d -s TFCal | tail -n 20 > "$OUT/kiosk-tfcal.log"
+echo "== 다시 띄우기 기록"; grep -E "covered|bringBack" "$OUT/kiosk-tfcal.log" | tail -n 12 | cut -c1-160
 [ "$fail" = 0 ] && echo "전용 화면 시험 통과"
 exit $fail
