@@ -212,6 +212,7 @@ echo ABC123 > "$W/home/serial"
 go "$tmp/linux.sh" gsf 'y\nn\n' FAKE_GSF=content
 check "gsf: content 조회로 GSF ID 를 보여 줌" has 'GSF ID: 4384541193911539105'
 check "gsf: 16진수도 보여 줌" has '3cd904fc4e2a15a1'
+check "gsf: 기록 파일에는 GSF ID 를 남기지 않음" bash -c "! grep -q 4384541193911539105 '$W/home/ab326.log'"
 check "gsf: 등록 페이지 주소 안내" has 'google.com/android/uncertified'
 check "gsf: 나중에 하면 Play 데이터를 지우지 않음" bash -c "[ $CODE = 0 ] && [ \$(grep -c '^console PLF00WH' '$W/log') = 1 ]"
 

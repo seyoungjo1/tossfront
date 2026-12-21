@@ -694,7 +694,7 @@ SH
         n=$((n + 1))
         say '  기기 안에서 GSF ID 를 읽는 중...'
         out="$(console_shell "$sh")"
-        log "gsf 출력: $(printf '%s' "$out" | tr '\n' '|' | cut -c1-600)"
+        log "gsf 출력(긴 숫자는 가림): $(printf '%s' "$out" | tr '\n' '|' | sed -E 's/[0-9]{6,}/######/g' | cut -c1-600)"
         id="$(printf '%s\n' "$out" | grep -oE 'android_id[^0-9]{0,12}[0-9]{6,20}' | grep -oE '[0-9]{6,20}$' | grep -v '^0$' | tail -n 1)"
         [ -n "$id" ] && break
         if printf '%s' "$out" | grep -q GSF_DONE; then
@@ -709,8 +709,10 @@ SH
     if [ -z "$id" ]; then findhub_help; say ''; say '  숫자를 찾으면 google.com/android/uncertified 에 넣고 [등록] 하세요.'; return 0; fi
     local hex; hex="$(printf '%x' "$id" 2> /dev/null || true)"
     say ''
-    ok   "  이 기기의 GSF ID: $id"
-    [ -n "$hex" ] && say "  (16진수: $hex — 등록 페이지는 위 10진수를 넣으면 됩니다)"
+    # 번호는 화면에만 보인다 (기록 파일에는 남기지 않는다)
+    printf '%s  이 기기의 GSF ID: %s%s\n' "$c_green" "$id" "$c_reset"
+    [ -n "$hex" ] && printf '  (16진수: %s — 등록 페이지는 위 10진수를 넣으면 됩니다)\n' "$hex"
+    log 'GSF ID 를 읽었습니다 (번호는 기록하지 않음)'
     win_clip "$id" && ok '  숫자를 Windows 클립보드에 복사했습니다.'
     say ''
     say '  지금 브라우저로 등록 페이지를 엽니다: https://www.google.com/android/uncertified/'
