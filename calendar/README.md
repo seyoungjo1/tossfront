@@ -69,6 +69,16 @@ dswcal ──▶ <일정판 주소>/calendar (바뀌었을 때만) · /calendarM
 > Firebase 를 쓰면 보드 이름을 아는 사람은 일정을 읽을 수 있습니다. dswcal 이 만들어 주는 무작위 12자를 그대로 쓰고 밖에 적어 두지 마세요. 랜 직접은 밖으로 나가지 않습니다.
 > TV relay(tvrelay) 의 Firebase 중계는 AES-256-GCM 으로 암호화되고 TV 가 가져가면 지워지므로, 이 앱이 거기서 읽을 수는 없습니다.
 
+## 등록 사이트 (`calendar/admin/`)
+
+PC 브라우저에서 일정판에 **일정 · 메모를 직접 넣는** 한 장짜리 페이지입니다 (GitHub Pages: `https://seyoungjo1.github.io/tossfront/calendar/admin/`).
+
+- 처음에 Firebase 주소(기본값 그대로) · **보드 이름** · **쓰기 비밀번호**를 넣고 [연결]. 이 PC 의 브라우저에만 기억합니다 (보드 이름은 공개 저장소에 넣지 않습니다).
+- **일정**: 일반 일정(제목 · 장소 · 날짜 · 시간) 또는 휴가 · 출장 · 교육(이름 · 용무 · 반차)을 고르면 일정판이 알아보는 꼴 `종류(이름_용무)` 로 제목을 만들어 줍니다. 고치기 · 지우기 · 지난 것 지우기.
+- **메모**: 색 · 보일 마지막 날 · Ctrl+Enter 보내기. dswcal 의 memo.bat 과 같은 자리입니다.
+- 넣은 일정은 `tossfront/<보드>/manual` 에 따로 두므로 dswcal 이 그룹웨어 일정을 올려도 지워지지 않습니다. 일정판은 1분 안에 반영합니다.
+- Firebase 규칙에 `manual` 자리가 있어야 합니다 (`firebase/database.rules.json` 최신본을 다시 붙여 넣고 비밀번호를 바꿔 게시).
+
 ## 데이터 형식
 
 dswcal 이 저장하는 `CustomEventList.json`(노츠 캘린더 뷰 JSON)을 그대로 읽습니다. 칸 규칙은 tv-dashboard 의 일정 화면(`sample/자료/03_일정/index.html`)과 같습니다.

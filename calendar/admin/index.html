@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>일정판 등록</title>
+<link rel="icon" href="../icons/icon-192.png">
+<style>
+@font-face { font-family: "Pretendard"; src: url("../fonts/PretendardVariable.woff2") format("woff2-variations"), url("../fonts/PretendardVariable.woff2") format("woff2"); font-weight: 45 920; font-display: swap; }
+:root { --bg: #f2f4f6; --card: #fff; --line: #e5e8eb; --t1: #191f28; --t2: #4e5968; --t3: #8b95a1; --t4: #b0b8c1; --blue: #3182f6; --blue-soft: #e8f3ff;
+  --red: #f04452; --orange: #ff8a00; --purple: #8b5cf6; --green: #03b26c; --hover: #f2f4f6; }
+body.dark { --bg: #101013; --card: #1d1d22; --line: #2e2e36; --t1: #f2f2f5; --t2: #c3c3c9; --t3: #8b8b95; --t4: #5d5d66; --blue: #4c93ff; --blue-soft: #1c2a40; --hover: #26262c; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--t1); font: 500 16px/1.5 "Pretendard", system-ui, sans-serif; letter-spacing: -0.02em; -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+button { cursor: pointer; border: 0; background: none; }
+.wrap { max-width: 880px; margin: 0 auto; padding: 28px 20px 80px; }
+header { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+header img { height: 44px; }
+header h1 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.04em; flex: 1; }
+.ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: var(--t2); }
+.ic:hover { background: var(--hover); }
+.ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.card { background: var(--card); border-radius: 22px; padding: 22px 22px 20px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(0, 29, 58, .04); }
+.card h2 { margin: 0 0 4px; font-size: 19px; font-weight: 800; }
+.hint { color: var(--t3); font-size: 14px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin-top: 12px; }
+.f { display: flex; flex-direction: column; gap: 5px; flex: 1 1 160px; min-width: 0; }
+.f label { font-size: 13px; font-weight: 700; color: var(--t3); }
+.f input, .f select, .f textarea { width: 100%; border: 0; background: var(--bg); border-radius: 12px; padding: 12px 14px; font-size: 16px; font-weight: 600; outline: none; }
+.f input:focus, .f textarea:focus, .f select:focus { box-shadow: 0 0 0 2px var(--blue); }
+.f textarea { resize: vertical; min-height: 64px; }
+.btn { height: 46px; padding: 0 18px; border-radius: 14px; font-weight: 700; background: var(--bg); color: var(--t2); white-space: nowrap; }
+.btn:hover { filter: brightness(.97); }
+.btn.p { background: var(--blue); color: #fff; }
+.btn.sm { height: 36px; padding: 0 12px; border-radius: 10px; font-size: 14px; }
+.btn:disabled { opacity: .5; cursor: default; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--card); border-radius: 16px; padding: 5px; margin-bottom: 14px; }
+.tabs button { height: 46px; border-radius: 12px; font-weight: 750; color: var(--t3); font-size: 17px; }
+.tabs button.on { background: var(--blue-soft); color: var(--blue); }
+.kinds { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.kinds button { padding: 8px 14px; border-radius: 999px; background: var(--bg); font-weight: 700; font-size: 15px; color: var(--t2); }
+.kinds button.on { color: #fff; }
+.kinds button[data-k="휴가"].on { background: var(--red); } .kinds button[data-k="출장"].on { background: var(--orange); }
+.kinds button[data-k="교육"].on { background: var(--purple); } .kinds button[data-k=""].on { background: var(--blue); }
+.preview { margin-top: 10px; font-size: 15px; color: var(--t2); }
+.preview b { color: var(--t1); }
+.chk { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--t2); height: 46px; }
+.chk input { width: 20px; height: 20px; accent-color: var(--blue); }
+.list { margin-top: 6px; }
+.it { display: grid; grid-template-columns: 6px 110px 1fr auto; gap: 14px; align-items: center; padding: 12px 6px; border-bottom: 1px solid var(--line); }
+.it:last-child { border-bottom: 0; }
+.it .bar { align-self: stretch; border-radius: 3px; background: var(--c, var(--blue)); }
+.it .d { font-weight: 750; font-variant-numeric: tabular-nums; font-size: 15px; }
+.it .d small { display: block; color: var(--t3); font-weight: 600; font-size: 13px; }
+.it .t { font-weight: 700; font-size: 17px; min-width: 0; overflow-wrap: anywhere; }
+.it .t small { display: block; color: var(--t3); font-weight: 600; font-size: 13px; }
+.it .acts { display: flex; gap: 4px; }
+.it.past { opacity: .45; }
+.empty { color: var(--t4); padding: 18px 4px; font-weight: 600; }
+.memo { display: grid; grid-template-columns: 24px 1fr 150px 36px; gap: 10px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.memo .dot { width: 20px; height: 20px; border-radius: 50%; margin-top: 12px; cursor: pointer; box-shadow: 0 0 0 3px var(--card), 0 0 0 4px var(--line); }
+.memo textarea { width: 100%; border: 0; background: var(--bg); border-radius: 12px; padding: 10px 12px; min-height: 56px; resize: vertical; font-size: 16px; font-weight: 600; outline: none; }
+.memo input { width: 100%; border: 0; background: var(--bg); border-radius: 10px; padding: 9px 10px; font-weight: 600; }
+.memo .del { height: 36px; font-size: 22px; color: var(--t3); border-radius: 10px; margin-top: 8px; }
+.toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: #191f28; color: #fff; padding: 13px 20px; border-radius: 14px; font-weight: 700;
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, .4); opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 90vw; }
+.toast.on { opacity: 1; } .toast.bad { background: var(--red); }
+.status { font-size: 14px; color: var(--t3); margin-top: 10px; }
+.status b { color: var(--green); }
+a { color: var(--blue); }
+@media (max-width: 600px) { .it { grid-template-columns: 6px 86px 1fr; } .it .acts { grid-column: 2 / 4; } .memo { grid-template-columns: 24px 1fr 36px; } .memo .side { grid-column: 2; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img src="../icons/logo.png" alt="대상">
+    <h1>일정판 등록</h1>
+    <button class="ic" id="darkBtn" aria-label="밝은/어두운 화면"></button>
+  </header>
+
+  <div class="card" id="connCard">
+    <h2>연결</h2>
+    <div class="hint">토스 프론트 일정판이 읽는 Firebase 자리에 일정과 메모를 넣습니다. 이 PC 의 브라우저에만 기억합니다.</div>
+    <div class="row">
+      <div class="f" style="flex:2 1 260px"><label>Firebase 주소</label><input id="cDb" placeholder="https://…firebasedatabase.app"></div>
+      <div class="f"><label>보드 이름</label><input id="cBoard" placeholder="일정판 [설정]의 이름" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <div class="f"><label>쓰기 비밀번호</label><input id="cPw" type="password" autocomplete="current-password"></div>
+      <button class="btn p" id="cSave">연결</button>
+    </div>
+    <div class="status" id="cStatus"></div>
+  </div>
+
+  <div class="tabs"><button class="on" data-tab="ev">일정</button><button data-tab="memo">메모</button></div>
+
+  <section id="tabEv">
+    <div class="card">
+      <h2 id="evFormTitle">일정 넣기</h2>
+      <div class="kinds" id="kinds"><button data-k="" class="on">일반 일정</button><button data-k="휴가">휴가</button><button data-k="출장">출장</button><button data-k="교육">교육</button></div>
+      <div class="row" id="personRow" hidden>
+        <div class="f"><label>이름</label><input id="ePerson" placeholder="예: 조세영"></div>
+        <div class="f" style="flex:2 1 220px"><label id="eWhatLabel">용무 · 행선지</label><input id="eWhat" placeholder="예: 종로 원가마감"></div>
+        <div class="f" id="halfBox" hidden><label>반차</label><select id="eHalf"><option value="">하루 종일</option><option value="오전">오전 반차</option><option value="오후">오후 반차</option></select></div>
+      </div>
+      <div class="row" id="titleRow">
+        <div class="f" style="flex:3 1 300px"><label>제목</label><input id="eTitle" placeholder="예: 12월 HACCP DAY"></div>
+        <div class="f"><label>장소</label><input id="eLoc" placeholder="예: 3층 강당"></div>
+      </div>
+      <div class="row">
+        <div class="f"><label>날짜</label><input id="eDate" type="date"></div>
+        <div class="f"><label>끝 날짜 (여러 날이면)</label><input id="eEnd" type="date"></div>
+        <label class="chk"><input type="checkbox" id="eAll" checked> 종일</label>
+        <div class="f" id="tStart" hidden><label>시작</label><input id="eFrom" type="time" value="09:00"></div>
+        <div class="f" id="tEnd" hidden><label>끝</label><input id="eTo" type="time" value="10:00"></div>
+      </div>
+      <div class="preview" id="ePreview"></div>
+      <div class="row"><button class="btn p" id="eSave">일정판에 넣기</button><button class="btn" id="eCancel" hidden>고치기 그만</button></div>
+    </div>
+    <div class="card">
+      <h2>넣은 일정 <span class="hint" id="evCount"></span></h2>
+      <div class="hint">여기서 넣은 일정만 보입니다 (그룹웨어 일정은 dswcal 이 따로 보냅니다). 지난 일정은 흐리게 보이고 [지난 것 지우기]로 정리합니다.</div>
+      <div class="list" id="evList"></div>
+      <div class="row"><button class="btn sm" id="evClean">지난 것 지우기</button></div>
+    </div>
+  </section>
+
+  <section id="tabMemo" hidden>
+    <div class="card">
+      <h2>메모</h2>
+      <div class="hint">일정판 위쪽 '메모' 칸에 보입니다. 점을 눌러 색을 바꾸고, 보일 마지막 날을 정하면 그 뒤엔 저절로 숨습니다. Ctrl+Enter 로 바로 보냅니다.</div>
+      <div id="memoList"></div>
+      <div class="row"><button class="btn" id="mAdd">+ 메모 추가</button><button class="btn p" id="mSend">일정판으로 보내기</button></div>
+    </div>
+  </section>
+
+  <div class="hint" style="text-align:center;margin-top:18px">일정판 화면 미리보기: <a id="viewLink" target="_blank" rel="noopener">웹으로 열기</a></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var DEFAULT_DB = 'https://calandar-80762-default-rtdb.asia-southeast1.firebasedatabase.app';
+  var K = 'tfcal.admin';
+  var C = {}; try { C = JSON.parse(localStorage.getItem(K) || '{}') || {}; } catch (e) { C = {}; }
+  C.db = C.db || DEFAULT_DB;
+  var COLORS = { blue: '#3182f6', red: '#f04452', orange: '#ff8a00', green: '#03b26c', purple: '#8b5cf6', gray: '#8b95a1' }, CN = Object.keys(COLORS);
+  var EV = [], MEMOS = [], editId = null, kind = '';
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  var DOW = ['일', '월', '화', '수', '목', '금', '토'];
+  function md(s) { var d = new Date(s + 'T00:00'); return (d.getMonth() + 1) + '/' + d.getDate() + '(' + DOW[d.getDay()] + ')'; }
+  function toast(t, bad) { var el = $('toast'); el.textContent = t; el.className = 'toast on' + (bad ? ' bad' : ''); clearTimeout(toast.t); toast.t = setTimeout(function () { el.className = 'toast'; }, 3200); }
+  function base() { return C.db.replace(/\/+$/, '') + '/tossfront/' + C.board; }
+  function ready() { return C.board && /^[a-z0-9_-]{8,40}$/.test(C.board); }
+
+  // ── 다크 모드 ──
+  var MOON = '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>';
+  var SUN = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>';
+  function dark() { return C.dark != null ? C.dark : matchMedia('(prefers-color-scheme: dark)').matches; }
+  function applyDark() { document.body.classList.toggle('dark', dark()); $('darkBtn').innerHTML = dark() ? SUN : MOON; }
+  $('darkBtn').onclick = function () { C.dark = !dark(); save(); applyDark(); };
+  function save() { localStorage.setItem(K, JSON.stringify(C)); }
+
+  // ── Firebase (REST) ──
+  function get(name) {
+    return fetch(base() + '/' + name + '/v.json?_t=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+      if (r.status === 401 || r.status === 403) throw new Error('읽기가 막혀 있습니다 — 보드 이름과 Firebase 규칙을 확인하세요');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+  }
+  function put(name, v) {
+    return fetch(base() + '/' + name + '.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ _pw: C.pw || '', v: v }) })
+      .then(function (r) {
+        if (r.status === 401 || r.status === 403) throw new Error('Firebase 가 거절했습니다 — 쓰기 비밀번호, 그리고 규칙에 \'' + name + '\' 자리가 있는지 확인하세요');
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+      });
+  }
+  function arr(x) { return Array.isArray(x) ? x.filter(Boolean) : x && typeof x === 'object' ? Object.keys(x).map(function (k) { return x[k]; }) : []; }
+  function load() {
+    $('viewLink').href = '../index.html?data=' + encodeURIComponent(C.board || '');
+    if (!ready()) { $('cStatus').textContent = '보드 이름(영소문자 · 숫자 8~40자)과 쓰기 비밀번호를 넣고 [연결]을 누르세요.'; drawEv(); drawMemos(); return; }
+    $('cStatus').textContent = '불러오는 중…';
+    Promise.all([get('manual').catch(function (e) { return { err: e }; }), get('memo').catch(function (e) { return { err: e }; }), get('calendarMeta').catch(function () { return null; })])
+      .then(function (r) {
+        if (r[0] && r[0].err) throw r[0].err;
+        EV = arr(r[0] && r[0].items); MEMOS = arr(r[1] && r[1].items).map(function (m) { return Object.assign({}, m); });
+        var meta = r[2];
+        $('cStatus').innerHTML = '<b>연결됨</b> · 넣은 일정 ' + EV.length + '건 · 메모 ' + MEMOS.length + '개' +
+          (meta && meta.checkedAt ? ' · 그룹웨어 일정 ' + (meta.count || 0) + '건 (PC 확인 ' + new Date(meta.checkedAt).toLocaleString('ko-KR') + ')' : '');
+        drawEv(); drawMemos();
+      }).catch(function (e) { $('cStatus').textContent = '불러오지 못했습니다: ' + e.message; });
+  }
+  $('cDb').value = C.db; $('cBoard').value = C.board || ''; $('cPw').value = C.pw || '';
+  $('cSave').onclick = function () {
+    C.db = $('cDb').value.trim() || DEFAULT_DB; C.board = $('cBoard').value.trim().toLowerCase(); C.pw = $('cPw').value.trim();
+    if (C.board && !/^[a-z0-9_-]{8,40}$/.test(C.board)) { toast('보드 이름은 영소문자 · 숫자 · _ · - 8~40자입니다', true); return; }
+    save(); load();
+  };
+
+  // ── 탭 ──
+  [].forEach.call(document.querySelectorAll('.tabs button'), function (b) {
+    b.onclick = function () {
+      [].forEach.call(document.querySelectorAll('.tabs button'), function (x) { x.classList.toggle('on', x === b); });
+      $('tabEv').hidden = b.dataset.tab !== 'ev'; $('tabMemo').hidden = b.dataset.tab !== 'memo';
+    };
+  });
+
+  // ── 일정 넣기 ── 휴가 · 출장 · 교육은 일정판이 알아보는 꼴 '종류(이름_용무)' 로 제목을 만든다
+  function setKind(k) {
+    kind = k;
+    [].forEach.call(document.querySelectorAll('#kinds button'), function (b) { b.classList.toggle('on', b.dataset.k === k); });
+    $('personRow').hidden = !k; $('titleRow').hidden = !!k; $('halfBox').hidden = k !== '휴가';
+    $('eWhatLabel').textContent = k === '휴가' ? '사유 (없으면 비움)' : k === '교육' ? '교육 이름' : '용무 · 행선지';
+    $('ePerson').value = $('ePerson').value || C.me || '';
+    preview();
+  }
+  [].forEach.call(document.querySelectorAll('#kinds button'), function (b) { b.onclick = function () { setKind(b.dataset.k); }; });
+  function builtTitle() {
+    if (!kind) return $('eTitle').value.trim();
+    var who = $('ePerson').value.trim(), what = $('eWhat').value.trim(), half = kind === '휴가' ? $('eHalf').value : '';
+    var parts = [who]; if (half) parts.push(half + '반차'); if (what) parts.push(what);
+    return kind + '(' + parts.filter(Boolean).join('_') + ')';
+  }
+  function preview() {
+    var t = builtTitle();
+    $('ePreview').innerHTML = t ? '일정판에 보일 제목: <b>' + esc(t) + '</b>' : '';
+  }
+  ['eTitle', 'ePerson', 'eWhat', 'eHalf'].forEach(function (id) { $(id).addEventListener('input', preview); $(id).addEventListener('change', preview); });
+  $('eAll').onchange = function () { $('tStart').hidden = $('tEnd').hidden = $('eAll').checked; };
+  $('eDate').value = ymd(new Date());
+  function formItem() {
+    var title = builtTitle(), date = $('eDate').value, end = $('eEnd').value, all = $('eAll').checked;
+    if (!title || (kind && !$('ePerson').value.trim())) throw new Error(kind ? '이름을 넣으세요' : '제목을 넣으세요');
+    if (!date) throw new Error('날짜를 고르세요');
+    if (end && end < date) throw new Error('끝 날짜가 시작 날짜보다 앞입니다');
+    var it = { id: editId || (Date.now().toString(36) + Math.random().toString(36).slice(2, 6)), title: title, date: date, allDay: all, location: kind ? '' : $('eLoc').value.trim() };
+    if (end && end !== date) it.endDate = end;
+    if (!all) { it.start = $('eFrom').value; it.end = $('eTo').value; }
+    return it;
+  }
+  function saveEv(list, msg) {
+    if (!ready()) { toast('먼저 위에서 연결하세요', true); return Promise.reject(); }
+    $('eSave').disabled = true;
+    return put('manual', { items: list, updatedAt: Date.now() }).then(function () { EV = list; drawEv(); toast(msg); $('cStatus').innerHTML = '<b>연결됨</b> · 넣은 일정 ' + EV.length + '건 · 메모 ' + MEMOS.length + '개'; })
+      .catch(function (e) { toast(e.message, true); }).then(function () { $('eSave').disabled = false; });
+  }
+  $('eSave').onclick = function () {
+    var it;
+    try { it = formItem(); } catch (e) { toast(e.message, true); return; }
+    if (kind) { C.me = $('ePerson').value.trim(); save(); }
+    var list = EV.filter(function (x) { return x.id !== it.id; }).concat([it]).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    saveEv(list, editId ? '고쳤습니다 — 일정판에 1분 안에 반영됩니다' : '넣었습니다 — 일정판에 1분 안에 나옵니다').then(resetForm, function () {});
+  };
+  function resetForm() {
+    editId = null; $('evFormTitle').textContent = '일정 넣기'; $('eSave').textContent = '일정판에 넣기'; $('eCancel').hidden = true;
+    $('eTitle').value = ''; $('eWhat').value = ''; $('eLoc').value = ''; $('eEnd').value = ''; $('eHalf').value = ''; preview();
+  }
+  $('eCancel').onclick = resetForm;
+  function edit(it) {
+    editId = it.id; $('evFormTitle').textContent = '일정 고치기'; $('eSave').textContent = '고친 것 저장'; $('eCancel').hidden = false;
+    setKind(''); $('eTitle').value = it.title; $('eLoc').value = it.location || ''; $('eDate').value = it.date; $('eEnd').value = it.endDate || '';
+    $('eAll').checked = it.allDay !== false; $('eAll').onchange(); if (it.start) $('eFrom').value = it.start; if (it.end) $('eTo').value = it.end;
+    preview(); window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  function colorOf(t) { return /출장/.test(t) ? COLORS.orange : /휴가|연차|반차/.test(t) ? COLORS.red : /교육|과정|연수/.test(t) ? COLORS.purple : COLORS.blue; }
+  function drawEv() {
+    var box = $('evList'), today = ymd(new Date());
+    $('evCount').textContent = EV.length ? EV.length + '건' : '';
+    box.innerHTML = '';
+    if (!EV.length) { box.innerHTML = '<div class="empty">아직 넣은 일정이 없습니다</div>'; return; }
+    EV.slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }).forEach(function (it) {
+      var past = (it.endDate || it.date) < today, d = document.createElement('div');
+      d.className = 'it' + (past ? ' past' : ''); d.style.setProperty('--c', colorOf(it.title));
+      d.innerHTML = '<span class="bar"></span><div class="d">' + md(it.date) + '<small>' + (it.endDate ? '~ ' + md(it.endDate) : it.allDay === false ? esc(it.start + '~' + it.end) : '종일') + '</small></div>' +
+        '<div class="t">' + esc(it.title) + (it.location ? '<small>' + esc(it.location) + '</small>' : '') + '</div>' +
+        '<div class="acts"><button class="btn sm" data-a="e">고치기</button><button class="btn sm" data-a="d">지우기</button></div>';
+      d.querySelector('[data-a=e]').onclick = function () { edit(it); };
+      d.querySelector('[data-a=d]').onclick = function () { if (confirm('이 일정을 지울까요?\n' + it.title)) saveEv(EV.filter(function (x) { return x.id !== it.id; }), '지웠습니다'); };
+      box.appendChild(d);
+    });
+  }
+  $('evClean').onclick = function () {
+    var today = ymd(new Date()), keep = EV.filter(function (x) { return (x.endDate || x.date) >= today; });
+    if (keep.length === EV.length) { toast('지난 일정이 없습니다'); return; }
+    if (confirm('지난 일정 ' + (EV.length - keep.length) + '건을 지울까요?')) saveEv(keep, '지난 일정을 지웠습니다');
+  };
+
+  // ── 메모 ──
+  function drawMemos() {
+    var box = $('memoList'); box.innerHTML = '';
+    if (!MEMOS.length) { box.innerHTML = '<div class="empty">메모가 없습니다 — [+ 메모 추가]</div>'; return; }
+    MEMOS.forEach(function (m, i) {
+      var d = document.createElement('div'); d.className = 'memo';
+      d.innerHTML = '<span class="dot" title="색 바꾸기" style="background:' + COLORS[m.color || 'blue'] + '"></span><textarea maxlength="300" placeholder="메모 내용">' + esc(m.text || '') + '</textarea>' +
+        '<div class="side"><div class="f"><label>보일 마지막 날</label><input type="date" value="' + esc(m.until || '') + '"></div></div><button class="del" title="지우기">×</button>';
+      var ta = d.querySelector('textarea');
+      ta.oninput = function () { m.text = ta.value; };
+      ta.onkeydown = function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('mSend').onclick(); } };
+      d.querySelector('.dot').onclick = function () { m.color = CN[(CN.indexOf(m.color || 'blue') + 1) % CN.length]; this.style.background = COLORS[m.color]; };
+      d.querySelector('input').onchange = function (e) { m.until = e.target.value; };
+      d.querySelector('.del').onclick = function () { MEMOS.splice(i, 1); drawMemos(); };
+      box.appendChild(d);
+    });
+  }
+  $('mAdd').onclick = function () { MEMOS.push({ text: '', color: 'blue', until: '' }); drawMemos(); var t = $('memoList').querySelectorAll('textarea'); t[t.length - 1].focus(); };
+  $('mSend').onclick = function () {
+    if (!ready()) { toast('먼저 위에서 연결하세요', true); return; }
+    var items = MEMOS.map(function (m) { return { text: String(m.text || '').trim(), color: COLORS[m.color] ? m.color : 'blue', until: m.until || '' }; }).filter(function (m) { return m.text; });
+    if (items.some(function (m) { return m.text.length > 300; })) { toast('메모 하나는 300자까지입니다', true); return; }
+    $('mSend').disabled = true;
+    put('memo', { items: items, updatedAt: Date.now() }).then(function () { MEMOS = items.map(function (m) { return Object.assign({}, m); }); drawMemos(); toast('보냈습니다 — 일정판에 1분 안에 나옵니다'); })
+      .catch(function (e) { toast(e.message, true); }).then(function () { $('mSend').disabled = false; });
+  };
+
+  applyDark(); setKind(''); load();
+})();
+</script>
+</body>
+</html>

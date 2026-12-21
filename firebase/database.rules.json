@@ -24,6 +24,13 @@
           "v": {
             ".read": true
           }
+        },
+        "manual": {
+          ".write": "$board.matches(/^[a-z0-9_-]{8,40}$/) && newData.child('_pw').val() === '여기에-쓰기-비밀번호'",
+          ".validate": "newData.hasChildren(['_pw', 'v'])",
+          "v": {
+            ".read": true
+          }
         }
       }
     }

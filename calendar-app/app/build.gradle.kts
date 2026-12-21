@@ -41,7 +41,7 @@ android {
 
 val copyWeb by tasks.registering(Copy::class) {
     from(rootProject.file("../calendar")) {
-        exclude("uploader/**", "docs/**", "README.md", "sw.js")
+        exclude("uploader/**", "docs/**", "admin/**", "README.md", "sw.js")
     }
     into(layout.buildDirectory.dir("webassets/calendar"))
 }
