@@ -11,7 +11,7 @@
 # Windows PowerShell 5.1 에서 돌도록 PowerShell 7 전용 문법은 쓰지 않는다. UTF-8(BOM) 으로 저장한다.
 
 param(
-    [ValidateSet('install', 'restore', 'status')]
+    [ValidateSet('install', 'restore', 'status', 'gsf')]
     [string]$Task = 'install',
     [string]$WorkDir = 'C:\tfdeck'
 )
@@ -28,7 +28,7 @@ $Distro       = 'tossfront-ab326'
 $RootfsUrl    = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current/ubuntu-noble-wsl-amd64-24.04lts.rootfs.tar.gz'
 $RootfsSha    = '2a790896740b14d637dbdc583cce1ba081ac53b9e9cdb46dc09a2f73abbd9934'
 $RootfsSums   = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current/SHA256SUMS'
-$WatchIds     = @('2207:330c', '18d1:d00d')     # 순정 Loader·RAM reader, Fastboot
+$WatchIds     = @('2207:330c', '18d1:d00d', '2207:0011')     # 순정 Loader·RAM reader, Fastboot, 설치 뒤 USB 진단 채널(9단계 GSF ID)
 $AbDir        = Join-Path $WorkDir 'ab326'
 $Log          = Join-Path $AbDir 'windows.log'
 

@@ -6,7 +6,7 @@
 # 기기에 읽고 쓰는 일은 모두 가이드에 든 원래 스크립트(해시 확인 후 추출)가 하고,
 # 이 프로그램은 순서, 대기, 재시도 지점, 한국어 안내, 추가 안전 검사를 맡는다.
 #
-# 사용:  bash linux.sh [install|restore|status]      (기본 install)
+# 사용:  bash linux.sh [install|restore|status|gsf]  (기본 install. gsf = 설치 뒤 Play 프로텍트 예외 등록)
 # Windows 에서는 Install-ab326-Windows.bat 이 WSL 을 준비한 뒤 이 파일을 실행한다.
 
 set -u
@@ -627,6 +627,107 @@ step_flash() {
     warn '이 설치에는 USB 진단 채널(가이드 5-C)이 들어 있습니다. USB 로 PC 에 연결하면 root 셸을 쓸 수 있으니 기기를 남에게 맡길 때 주의하세요.'
 }
 
+# ----------------------------------------------------------------------------- 9단계: Play 프로텍트 예외 등록 (GSF ID)
+#
+# 이 기기는 구글 시험용 GSI 라서 Play 프로텍트 '인증 목록'에 없다. 구글의 예외 등록(google.com/android/uncertified)
+# 에는 GSF ID 가 필요한데, Android 14 이후로는 일반 앱이 이 번호를 읽지 못한다.
+# 설치에 들어 있는 USB 진단 채널(UID 0 셸)로 기기 안에서 직접 읽는다. 못 읽으면 Find Hub 방법을 안내한다.
+
+FINDHUB_JS='(()=>{const out=[];document.querySelectorAll("script").forEach(s=>{const t=s.text;if(!t.includes("AF_initDataCallback"))return;const i=t.indexOf("data:"),j=t.lastIndexOf(", sideChannel");if(i<0||j<i)return;let d;try{d=JSON.parse(t.slice(i+5,j))}catch(e){return}const walk=a=>{if(!Array.isArray(a))return;const id=a?.[0]?.[0]?.[0];if(id!=null&&/^\d{15,20}$/.test(String(id))&&typeof a[4]==="string")out.push(a[4]+" ("+(a[2]?.[3]||"")+" "+(a[2]?.[2]||"")+") - "+id);a.forEach(walk)};walk(d)});console.log(out.length?[...new Set(out)].join("\n"):"not found: "+[...new Set(document.documentElement.innerHTML.match(/\b\d{17,20}\b/g)||[])].join(", "))})()'
+
+console_shell() {   # $1 = 기기에서 실행할 스크립트 파일. 진단 채널로 보내고 출력을 그대로 낸다
+    (cd "$AND" && "$PY" android_console.py --model PLF00WH --serial "$(cat "$BASE/serial")" SHELL --script "$1" --timeout 90) 2>&1
+}
+
+win_open() {        # WSL 에서 Windows 기본 브라우저로 연다 (아니면 주소만 보여 준다)
+    if command -v cmd.exe > /dev/null 2>&1; then (cd /mnt/c 2> /dev/null; cmd.exe /c start "" "$1" > /dev/null 2>&1) || true
+    elif [ -x /mnt/c/Windows/System32/cmd.exe ]; then (cd /mnt/c; /mnt/c/Windows/System32/cmd.exe /c start "" "$1" > /dev/null 2>&1) || true; fi
+}
+
+win_clip() {        # Windows 클립보드에 넣는다 (가능할 때만)
+    local c=/mnt/c/Windows/System32/clip.exe
+    [ -x "$c" ] && printf '%s' "$1" | "$c" 2> /dev/null && return 0
+    return 1
+}
+
+findhub_help() {
+    local f; f="$(dirname "$WIN_COPY")/findhub-gsf.txt"
+    { [ -z "${PLF_NO_WIN_COPY:-}" ] && [ -d "$(dirname "$f")" ] && printf '%s\n' "$FINDHUB_JS" > "$f" 2> /dev/null; } || f=''
+    say ''
+    color "$c_bold" '  PC 연결 없이 GSF ID 를 찾는 방법 (Find Hub, 실기기에서 확인한 방법):'
+    say '   1. 기기에 로그인한 구글 계정으로 PC Chrome 에서 google.com/android/find 를 엽니다.'
+    say '   2. Ctrl+Shift+J → (경고가 나오면 allow pasting 입력) → 아래 한 줄을 붙여 넣고 Enter.'
+    [ -n "$f" ] && say "      (같은 내용을 Windows 의 C:\\tfdeck\\findhub-gsf.txt 에도 저장했습니다)"
+    say ''
+    say "$FINDHUB_JS"
+    say ''
+    say '   3. "Google GMS on ARM64" 줄의 19자리 숫자가 이 기기의 GSF ID 입니다.'
+}
+
+step_gsf() {
+    title '9단계: Play 프로텍트 예외 등록 (GSF ID)'
+    say '  이 기기는 구글 시험용 GSI 로 돌아가서 Play 프로텍트 "인증 목록" 에 없습니다.'
+    say '  구글의 예외 등록에 이 기기의 GSF ID 를 올리면 구글 앱 · Play 사용 제한이 풀립니다.'
+    say '  (등록해도 Play 스토어 정보 화면의 "인증" 표시는 기기에 따라 그대로 "미인증" 일 수 있습니다.)'
+    say ''
+    say '  준비: 기기가 부팅을 마쳤고, Wi-Fi 연결 + Google 계정 로그인까지 끝났고, 아래쪽 micro-USB 가 PC 에 꽂혀 있어야 합니다.'
+    say '        GSF ID 는 Google 로그인 뒤 구글 서버에 한 번 등록(체크인)해야 생깁니다.'
+    ask_yes_no '  준비됐으면 y, 이 단계를 건너뛰려면 n' || { findhub_help; return 0; }
+    [ -s "$BASE/serial" ] || die '기기 시리얼 기록이 없습니다. 설치를 먼저 하세요.'
+    [ -f "$AND/android_console.py" ] || die "진단 채널 도구가 없습니다: $AND/android_console.py"
+    local sh="$BASE/gsf-id.sh" out id
+    cat > "$sh" <<'SH'
+u=$(cmd activity get-current-user 2>/dev/null); [ -n "$u" ] || u=0
+echo GSF_TRY_CONTENT
+content query --uri content://com.google.android.gsf.gservices --where "name='android_id'" 2>&1 | head -n 5
+for f in /data/user/$u/com.google.android.gsf/databases/gservices.db /data/data/com.google.android.gsf/databases/gservices.db; do
+  for g in "$f" "$f-wal"; do
+    [ -f "$g" ] || continue
+    echo "GSF_TRY_DB $g"
+    grep -ao 'android_id[0-9]\{6,20\}' "$g" 2>&1 | tail -n 3
+  done
+done
+echo GSF_DONE
+SH
+    local n=0
+    while :; do
+        n=$((n + 1))
+        say '  기기 안에서 GSF ID 를 읽는 중...'
+        out="$(console_shell "$sh")"
+        log "gsf 출력: $(printf '%s' "$out" | tr '\n' '|' | cut -c1-600)"
+        id="$(printf '%s\n' "$out" | grep -oE 'android_id[^0-9]{0,12}[0-9]{6,20}' | grep -oE '[0-9]{6,20}$' | grep -v '^0$' | tail -n 1)"
+        [ -n "$id" ] && break
+        if printf '%s' "$out" | grep -q GSF_DONE; then
+            warn '진단 채널은 동작했지만 GSF ID 가 아직 없습니다 (체크인 전이거나 읽기가 막혔습니다).'
+        else
+            warn "진단 채널로 명령을 보내지 못했습니다: $(printf '%s' "$out" | tail -n 2 | tr '\n' ' ')"
+        fi
+        [ "$n" -ge 3 ] && break
+        say '  Google 로그인 뒤 몇 분 기다렸다가 다시 시도할 수 있습니다.'
+        ask_yes_no '  다시 시도할까요?' || break
+    done
+    if [ -z "$id" ]; then findhub_help; say ''; say '  숫자를 찾으면 google.com/android/uncertified 에 넣고 [등록] 하세요.'; return 0; fi
+    local hex; hex="$(printf '%x' "$id" 2> /dev/null || true)"
+    say ''
+    ok   "  이 기기의 GSF ID: $id"
+    [ -n "$hex" ] && say "  (16진수: $hex — 등록 페이지는 위 10진수를 넣으면 됩니다)"
+    win_clip "$id" && ok '  숫자를 Windows 클립보드에 복사했습니다.'
+    say ''
+    say '  지금 브라우저로 등록 페이지를 엽니다: https://www.google.com/android/uncertified/'
+    say '   - 기기에 로그인한 것과 같은 구글 계정으로 로그인 → 숫자 붙여 넣기 → 로봇 확인 → [등록]'
+    win_open 'https://www.google.com/android/uncertified/'
+    ask_yes_no '  등록을 마쳤으면 y (기기의 Play 스토어 데이터를 지우고 다시 시작합니다), 나중에 하려면 n' || return 0
+    local sh2="$BASE/gsf-refresh.sh"
+    printf '%s\n' 'pm clear com.android.vending' 'echo PLAY_CLEARED' 'sleep 1' 'svc power reboot' > "$sh2"
+    out="$(console_shell "$sh2")"
+    if printf '%s' "$out" | grep -q PLAY_CLEARED; then
+        ok '  Play 스토어 데이터를 지우고 기기를 다시 시작합니다. (Google 서비스 프레임워크 데이터는 지우지 않습니다 — 지우면 GSF ID 가 바뀝니다)'
+    else
+        warn '자동으로 지우지 못했습니다. 기기에서 설정 → 앱 → Google Play 스토어 → 저장공간 → 데이터 삭제 후 재부팅하세요.'
+    fi
+    say '  구글 쪽 반영에는 몇 분~몇 시간 걸릴 수 있습니다. Play 스토어 → 설정 → 정보 → Play 프로텍트 인증에서 확인하세요.'
+}
+
 # ----------------------------------------------------------------------------- 복원 (11-2)
 
 do_restore() {
@@ -661,8 +762,9 @@ main() {
     case "$cmd" in
         status) LAST_USB='-'; say "USB 상태: $(usb_state)"; usb_state > /dev/null; say "USB 정보: $LAST_USB"; return 0 ;;
         restore) step_deps; step_guide; step_tools; do_restore; return 0 ;;
+        gsf) step_deps; step_guide; step_gsf; return 0 ;;
         install) ;;
-        *) die "알 수 없는 명령: $cmd (install|restore|status)" ;;
+        *) die "알 수 없는 명령: $cmd (install|restore|status|gsf)" ;;
     esac
     if [ -f "$APPLY_MARK" ]; then
         color "$c_red" '  지난번 설치(기록)가 끝까지 되지 않은 기록이 있습니다. 설치를 다시 하지 말고 먼저 복원하세요.'
@@ -688,6 +790,10 @@ main() {
     step_build
     copy_backup_to_windows
     step_flash
+    say ''
+    say '  기기가 켜지면 Wi-Fi 연결 · Google 로그인까지 마치고 이어서 Play 프로텍트 예외 등록(9단계)을 합니다.'
+    say '  (지금 안 하면 나중에 Register-Play-ab326-Windows.bat 으로 할 수 있습니다)'
+    step_gsf
     log '----- 끝 -----'
 }
 

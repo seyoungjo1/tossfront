@@ -110,6 +110,8 @@ PWSH=/path/to/pwsh bash tests/run-tests.sh
 | `Install-Mac.command` | Mac 실행 파일. `installer/tossfront.sh`를 실행합니다 |
 | `installer/tossfront.ps1` | Windows PowerShell 5.1 이상 |
 | `installer/tossfront.sh` | macOS 기본 bash 3.2 이상 |
+| `Install-ab326-Windows.bat` · `Restore-ab326-Windows.bat` | 1세대 ab326 → Android 15 설치 · 순정 복원 (`ab326/windows.ps1` → WSL 안의 `ab326/linux.sh`) |
+| `Register-Play-ab326-Windows.bat` | 설치 뒤 Play 프로텍트 예외 등록(9단계). USB 진단 채널로 기기의 GSF ID 를 읽어 보여 주고 클립보드에 복사, `google.com/android/uncertified` 를 열고, 등록 뒤 Play 스토어 데이터를 지워 다시 시작합니다. 못 읽으면 PC 연결 없이 Find Hub 페이지에서 찾는 방법을 안내합니다. 설치(`Install-ab326-Windows.bat`) 마지막에도 이어서 묻습니다 |
 | `tests/` | 가짜 tf, 시험 스크립트, 가짜 터미널 입력 도구 |
 
 ## 참고 자료와 감사
