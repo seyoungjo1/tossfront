@@ -30,7 +30,9 @@ grep -E "chromium|WebView|AndroidRuntime|FATAL" "$OUT/logcat.txt" | grep -iE "er
 if [ -z "$ok" ]; then
   echo "::error::화면 준비 표시(TFCAL_READY)가 나오지 않았습니다"
   echo "== 진단: 시스템 기록 줄 수 $(wc -l < "$OUT/logcat.txt"), 일정판 시작 요청 $(grep -c 'START u0.*kr.tossfront.calendar' "$OUT/logcat.txt"), bringBack $(grep -c bringBack "$OUT/logcat.txt"), covered $(grep -c covered "$OUT/logcat.txt")"
-  grep -E "kr.tossfront.calendar|TFCal|chromium" "$OUT/logcat.txt" | tail -n 25 | cut -c1-200
+  echo "== 기록을 가장 많이 남긴 태그"; awk '{print $5" "$6}' "$OUT/logcat.txt" | sort | uniq -c | sort -rn | head -n 8
+  echo "== 가장 흔한 줄 (숫자 지움)"; cut -c33- "$OUT/logcat.txt" | sed -E 's/[0-9]+/N/g' | sort | uniq -c | sort -rn | head -n 6 | cut -c1-200
+  grep -E "kr.tossfront.calendar|TFCal|chromium" "$OUT/logcat.txt" | tail -n 15 | cut -c1-200
   exit 1
 fi
 [ "$errs" = "0" ] || { echo "::error::화면 오류 ${errs}건"; grep "console ERROR" "$OUT/tfcal.log" | head -5 | sed 's/^/::error::/'; exit 1; }
