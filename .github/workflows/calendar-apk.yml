@@ -11,6 +11,20 @@ concurrency:
   group: calendar-apk-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  pages:
+    # 일정판 웹(calendar) · 등록 사이트(calendar/admin) 를 gh-pages 가지로 → https://seyoungjo1.github.io/tossfront/
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v5
+      - name: gh-pages 갱신
+        run: |
+          mkdir -p site && cp -r calendar site/ && rm -rf site/calendar/docs site/calendar/uploader
+          printf '%s\n' '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>토스 프론트 일정판</title><meta http-equiv="refresh" content="0; url=calendar/admin/"></head><body><a href="calendar/admin/">일정판 등록</a> · <a href="calendar/">일정판 화면</a></body></html>' > site/index.html
+          touch site/.nojekyll
+          cd site && git init -q -b gh-pages && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "gh-pages: ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages
   lan:
     # PC(dswcal) ─ 랜 케이블 ─ 토스 프론트(일정판) 직결: IPv6 내부 주소로 찾기·보내기가 되는지 (윈도우 · 리눅스)
     strategy:
