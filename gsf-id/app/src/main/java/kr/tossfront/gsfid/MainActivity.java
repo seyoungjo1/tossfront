@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
         num.setTextIsSelectable(true);
         num.setPadding(0, 40, 0, 40);
         TextView help = text(id.isEmpty()
-                ? "구글 계정을 한 번 추가하거나 Play 스토어를 한 번 연 뒤 이 앱을 다시 여세요."
+                ? "이유: " + why + "\n\n구글 계정을 한 번 추가하거나 Play 스토어를 한 번 연 뒤 이 앱을 다시 여세요."
                 : "1. 휴대폰이나 PC 브라우저에서 이 기기에 쓴 구글 계정으로 로그인\n"
                 + "2. google.com/android/uncertified 에 들어가 위 숫자를 넣고 [등록]\n"
                 + "3. 몇 분~몇 시간 뒤 토스 프론트를 다시 켜기\n"
@@ -79,11 +79,27 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    private String why = "";
+
     private String gsfId() {
+        try {
+            getPackageManager().getPackageInfo("com.google.android.gsf", 0);
+        } catch (Exception e) {
+            why = "구글 서비스 프레임워크(com.google.android.gsf)가 이 기기에 없습니다";
+            return "";
+        }
         try (Cursor c = getContentResolver().query(Uri.parse("content://com.google.android.gsf.gservices"),
                 null, null, new String[]{"android_id"}, null)) {
-            if (c != null && c.moveToFirst() && c.getColumnCount() >= 2 && c.getString(1) != null) return c.getString(1);
-        } catch (Exception ignored) { }
+            if (c == null) { why = "구글 서비스 프레임워크가 대답하지 않았습니다 (조회 결과 없음)"; return ""; }
+            if (!c.moveToFirst() || c.getColumnCount() < 2) { why = "구글 서비스 프레임워크에 기기 번호가 아직 없습니다"; return ""; }
+            String v = c.getString(1);
+            if (v == null || v.isEmpty() || "0".equals(v)) { why = "기기 번호가 아직 발급되지 않았습니다 — 와이파이를 켜 두고 Play 스토어를 한 번 연 뒤 몇 분 기다렸다가 다시 여세요"; return ""; }
+            return v;
+        } catch (SecurityException e) {
+            why = "읽기 권한이 막혔습니다: " + e.getMessage();
+        } catch (Exception e) {
+            why = e.getClass().getSimpleName() + ": " + e.getMessage();
+        }
         return "";
     }
 }
