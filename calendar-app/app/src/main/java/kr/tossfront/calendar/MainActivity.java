@@ -278,6 +278,19 @@ public class MainActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) hideBars(); else if (!topResumed) covered("lost focus"); }
     // ── 잠금 화면 ── 홈 앱이 아니다. 풀면 스스로 물러나고(dismiss), 화면이 꺼졌다 켜지거나 풀림 시간이 끝나면 LockService 가 다시 앞으로 띄운다
     private boolean dismissing;
+
+    private BtKeyboard kbd;
+    private BtKeyboard kbd() {
+        if (kbd == null) kbd = new BtKeyboard(this, json -> runOnUiThread(() -> {
+            if (web != null) web.evaluateJavascript("window.TFCal && TFCal.onKbd && TFCal.onKbd(" + JSONObject.quote(json) + ")", null);
+        }));
+        return kbd;
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(code, perms, res);
+        if (code == 7) kbd().register();
+    }
     /** Lock is off: the board is a dedicated always-on screen — leaving with ◀ ● ■ brings it straight back. */
     private volatile boolean kiosk;
 
@@ -465,6 +478,47 @@ public class MainActivity extends Activity {
                 moveTaskToBack(true);
             });
         }
+
+        // ── 블루투스 키보드 (PC 용) ──
+        @JavascriptInterface
+        public String kbdState() { return kbd().state(); }
+
+        /** Asks for the Bluetooth permissions if needed, then registers the keyboard. */
+        @JavascriptInterface
+        public void kbdStart() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    String[] need = {android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_ADVERTISE};
+                    for (String n : need) {
+                        if (checkSelfPermission(n) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            dismissing = true;                      // 권한 창이 떠도 다시 끌어오지 않게
+                            requestPermissions(need, 7);
+                            return;
+                        }
+                    }
+                }
+                kbd().register();
+            });
+        }
+
+        /** Lets the PC find this device for 2 minutes (pairing). */
+        @JavascriptInterface
+        public void kbdDiscoverable() {
+            runOnUiThread(() -> start(new Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
+                    .putExtra(android.bluetooth.BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)));
+        }
+
+        @JavascriptInterface
+        public void kbdConnect(final String address) { runOnUiThread(() -> kbd().connect(address)); }
+
+        /** Sends a key sequence (JSON array of steps). Returns "" or why it was not sent. */
+        @JavascriptInterface
+        public String kbdSend(final String json) {
+            try { return kbd().send(BtKeyboard.list(new JSONArray(json))); } catch (Exception e) { return "버튼 설정을 읽지 못했습니다"; }
+        }
+
+        @JavascriptInterface
+        public void openBluetoothSettings() { runOnUiThread(() -> start(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS))); }
 
         /** Stand card reader: "ok" when this app can use it, "none" otherwise. */
         @JavascriptInterface
