@@ -14,7 +14,7 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q bumble==0.0.236 grpcio protobuf
+      - run: pip install -q bumble==0.0.236 grpcio protobuf pillow
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.14.3" }
       - working-directory: calendar-app

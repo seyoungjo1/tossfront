@@ -286,9 +286,12 @@ public class MainActivity extends Activity {
 
     private BtKeyboard kbd;
     private BtKeyboard kbd() {
-        if (kbd == null) kbd = BtKeyboard.get(this, json -> runOnUiThread(() -> {
-            if (web != null) web.evaluateJavascript("window.TFCal && TFCal.onKbd && TFCal.onKbd(" + JSONObject.quote(json) + ")", null);
-        }));
+        if (kbd == null) kbd = BtKeyboard.get(this, new BtKeyboard.Listener() {
+            @Override public void state(String json) {
+                runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.TFCal && TFCal.onKbd && TFCal.onKbd(" + JSONObject.quote(json) + ")", null); });
+            }
+            @Override public void pairingDone() { runOnUiThread(() -> { if (!resumed || !topResumed) covered("pairing done"); }); }
+        });
         return kbd;
     }
 
@@ -306,7 +309,7 @@ public class MainActivity extends Activity {
     private int bringTries;
     private final Runnable bringBack = new Runnable() {
         @Override public void run() {
-            if ((resumed && topResumed) || !(lockedState || kiosk) || dismissing || isFinishing()) { bringTries = 0; return; }
+            if ((resumed && topResumed) || !(lockedState || kiosk) || dismissing || BtKeyboard.pairing() || isFinishing()) { bringTries = 0; return; }
             Log.i(TAG, "bringBack try=" + bringTries + " resumed=" + resumed + " top=" + topResumed);
             try { startActivity(new Intent(MainActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); }
             catch (Exception e) { Log.w(TAG, "bringBack failed", e); LockService.showSoon(MainActivity.this); }
@@ -316,7 +319,7 @@ public class MainActivity extends Activity {
     };
 
     private void covered(String why) {
-        if (!(lockedState || kiosk) || dismissing) return;
+        if (!(lockedState || kiosk) || dismissing || BtKeyboard.pairing()) return;
         Log.i(TAG, "covered: " + why);
         ui.removeCallbacks(bringBack); bringTries = 0; ui.postDelayed(bringBack, 300);
     }
@@ -330,7 +333,7 @@ public class MainActivity extends Activity {
     @Override protected void onStop() {
         LockService.visible = false;
         // 잠긴 채로, 또는 전용 화면(잠금 꺼짐)에서 ◀ ● ■ 로 빠져나가면 바로 다시 앞으로. 일정판이 직접 연 설정 · 런처는 예외(dismissing)
-        if ((lockedState || kiosk) && !dismissing && !isFinishing()) LockService.showSoon(this);
+        if ((lockedState || kiosk) && !dismissing && !BtKeyboard.pairing() && !isFinishing()) LockService.showSoon(this);
         super.onStop();
     }
 
@@ -513,8 +516,11 @@ public class MainActivity extends Activity {
         /** Lets the PC find this device for 2 minutes (pairing). */
         @JavascriptInterface
         public void kbdDiscoverable() {
-            runOnUiThread(() -> start(new Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
-                    .putExtra(android.bluetooth.BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)));
+            runOnUiThread(() -> {
+                kbd().pairingWindow(125000);
+                start(new Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
+                        .putExtra(android.bluetooth.BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120));
+            });
         }
 
         @JavascriptInterface

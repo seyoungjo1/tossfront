@@ -51,6 +51,22 @@ def tap(pattern, quiet=False):
     return False
 
 
+def shot(name):
+    """Screenshot as a small JPEG in the log (artifacts are not always reachable)."""
+    import base64, io
+    from PIL import Image
+    im = Image.open(io.BytesIO(subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True).stdout)).convert('RGB')
+    im.thumbnail((300, 480)); b = io.BytesIO(); im.save(b, 'JPEG', quality=45)
+    print(f'SHOT {name} {base64.b64encode(b.getvalue()).decode()}', flush=True)
+
+
+def pad(what):
+    """Taps the keyboard pad by position: the WebView does not always report its buttons to uiautomator."""
+    w, h = map(int, re.findall(r'(\d+)x(\d+)', adb('wm', 'size'))[-1]); d = int(re.findall(r'\d+', adb('wm', 'density'))[-1]) / 160
+    x, y = {'new': (75 * d, 101 * d), 'desktop': (w * .18, h * .80)}[what]
+    adb('input', 'tap', str(int(x)), str(int(y))); print(f'  [패드 누름] {what} {int(x)},{int(y)} (화면 {w}x{h}, 배율 {d})', flush=True)
+
+
 async def until(f, sec):
     end = time.time() + sec
     while time.time() < end:
@@ -92,8 +108,8 @@ async def main():
 
         print('== 1) 패드 열기 → 키보드 등록', flush=True)
         ok('키보드로 등록됨', await until(lambda: '키보드 등록 됨' in trace(), 20), trace().replace('\n', ' / '))
-        await run(tap, '새 PC 연결'); await asyncio.sleep(3)
-        await run(tap, r'^(allow|허용)$'); await asyncio.sleep(2)
+        await run(shot, 'pad'); await run(pad, 'new'); await asyncio.sleep(3); await run(shot, 'discoverable')
+        ok('검색 허용 창에서 허용', await run(tap, r'^(allow|허용)$')); await asyncio.sleep(2)
 
         print('== 2) PC 가 페어링만 하고 키보드 연결은 하지 않음 → 일정판이 스스로 연결', flush=True)
         c = await asyncio.wait_for(pc.connect(addr, transport=BT_BR_EDR_TRANSPORT), 30)
@@ -110,22 +126,24 @@ async def main():
         await asyncio.wait_for(c.authenticate(), 60)
         await asyncio.wait_for(c.encrypt(), 20)
         t.cancel()
+        await run(shot, 'paired')
         s = sdp.Client(c)
         await s.connect()
         recs = await s.search_services([BT_HUMAN_INTERFACE_DEVICE_SERVICE])
         await s.disconnect()
         ok('PC 가 본 서비스 목록에 키보드(HID)가 있음', len(recs) == 1, f'{len(recs)}개')
         up = lambda: host.l2cap_ctrl_channel is not None and host.l2cap_intr_channel is not None
+        ok('페어링 뒤 일정판이 다시 맨 앞', await until(lambda: 'kr.tossfront' in adb('dumpsys activity activities | grep topResumedActivity'), 10))
         ok('페어링 뒤 일정판이 키보드 연결을 맺음', await until(up, 25))
         ok('일정판도 연결됨으로 앎', await until(lambda: '연결됨' in trace(), 8))
         await asyncio.sleep(1)
 
         async def press(what):
             got.clear()
-            await run(tap, what); await asyncio.sleep(2)
+            await run(pad, what); await asyncio.sleep(2)
             print('  받은 신호:', [g.hex() for g in got][:8], flush=True)
             return got[:]
-        r = await press('바탕|Win ?\\+ ?D')
+        r = await press('desktop')
         ok('버튼 → PC 가 Win+D 누름과 뗌을 받음', [x.hex() for x in r[:2]] == ['a1010800070000000000', 'a1010000000000000000'])
 
         print('== 3) PC 의 상태 요청에 응답', flush=True)
@@ -139,10 +157,10 @@ async def main():
         try: await asyncio.wait_for(host.disconnect_control_channel(), 5)
         except Exception as e: print('  (끊기)', repr(e))
         await asyncio.sleep(4)
-        await press('바탕|Win ?\\+ ?D')
+        await press('desktop')
         ok('버튼을 누르니 다시 연결됨', await until(up, 20))
         await asyncio.sleep(1)
-        r = await press('바탕|Win ?\\+ ?D')
+        r = await press('desktop')
         ok('다시 연결된 뒤 버튼이 PC 에 도착', len(r) >= 2)
     print('== 진단 기록\n' + trace(), flush=True)
 

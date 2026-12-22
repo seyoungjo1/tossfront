@@ -45,7 +45,7 @@ import java.util.concurrent.Executors;
  */
 @SuppressLint("MissingPermission")
 final class BtKeyboard {
-    interface Listener { void state(String json); }
+    interface Listener { void state(String json); void pairingDone(); }
 
     private static final String TAG = "TFCal";
     private static final int PROXY_MS = 4000, CONNECT_MS = 12000, AFTER_BOND_MS = 2500;
@@ -73,6 +73,15 @@ final class BtKeyboard {
     private volatile BluetoothDevice host, target;                            // connected PC, PC being connected
     private volatile String why = "";
 
+    // Android asks "pair with this PC?" in a window of its own. While that may be on screen the board must not jump back in front of it
+    private static volatile long pairingUntil;
+    static boolean pairing() { return android.os.SystemClock.elapsedRealtime() < pairingUntil; }
+    private final Runnable pairingOver = () -> { pairingUntil = 0; Listener l = listener; if (l != null) l.pairingDone(); };
+    void pairingWindow(long ms) {
+        pairingUntil = android.os.SystemClock.elapsedRealtime() + ms;
+        ui.removeCallbacks(pairingOver); ui.postDelayed(pairingOver, ms);
+    }
+
     private BtKeyboard(Context c) {
         ctx = c.getApplicationContext();
         prefs = ctx.getSharedPreferences("kbd", Context.MODE_PRIVATE);
@@ -80,6 +89,7 @@ final class BtKeyboard {
         adapter = m == null ? null : m.getAdapter();
         IntentFilter f = new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
         f.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
+        f.addAction(BluetoothDevice.ACTION_PAIRING_REQUEST);
         if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(radio, f, Context.RECEIVER_EXPORTED); else ctx.registerReceiver(radio, f);
     }
 
@@ -92,8 +102,11 @@ final class BtKeyboard {
                 return;
             }
             BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+            if (BluetoothDevice.ACTION_PAIRING_REQUEST.equals(i.getAction())) { log("페어링 물음: " + name(d)); pairingWindow(45000); return; }
             int s = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1);
-            if (d == null || s == BluetoothDevice.BOND_BONDING) return;
+            if (d == null) return;
+            if (s == BluetoothDevice.BOND_BONDING) { log("페어링 중: " + name(d)); pairingWindow(45000); return; }
+            pairingWindow(500);
             log("페어링 " + (s == BluetoothDevice.BOND_BONDED ? "됨" : "풀림") + ": " + name(d) + " (키보드 등록 " + (registered ? "됨" : "안 됨") + ")");
             if (s == BluetoothDevice.BOND_BONDED && isPc(d)) {
                 // The PC normally opens the keyboard connection itself right after pairing; ask only if it did not
