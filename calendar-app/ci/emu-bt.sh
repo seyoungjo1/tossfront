@@ -2,6 +2,9 @@
 # 에뮬레이터의 블루투스(netsim)에 가상 PC 를 붙여 키보드 패드를 끝까지 시험한다.
 set -u
 APK=$1; PKG=kr.tossfront.calendar
+# 시계를 낮 10시로 고정: 밤에 돌면 절전 화면이 일정판을 덮어 터치 시험이 막힌다
+adb root >/dev/null 2>&1; sleep 2; adb wait-for-device
+adb shell settings put global auto_time 0; adb shell "date $(date +%m%d)1000$(date +%Y).00"; adb shell date
 adb install -r "$APK"
 adb shell pm grant $PKG android.permission.BLUETOOTH_CONNECT
 adb shell pm grant $PKG android.permission.BLUETOOTH_ADVERTISE

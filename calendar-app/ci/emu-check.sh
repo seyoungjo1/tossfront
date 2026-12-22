@@ -5,6 +5,9 @@ APK="$1"; OUT="$2"; mkdir -p "$OUT"
 adb wait-for-device
 adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0
 adb shell 'setprop persist.sys.timezone Asia/Seoul' || true
+# 시계를 낮 10시로 고정: 밤에 돌면 절전 화면이 일정판을 덮어 터치 시험이 막힌다
+adb root >/dev/null 2>&1; sleep 2; adb wait-for-device
+adb shell settings put global auto_time 0; adb shell "date $(date +%m%d)1000$(date +%Y).00"; adb shell date
 adb install -r "$APK" || exit 1
 adb logcat -G 16M || true                        # 에뮬레이터의 구글 앱들이 기록을 쏟아내 버퍼가 넘치지 않게
 adb logcat -c
