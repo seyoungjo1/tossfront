@@ -9,8 +9,7 @@ PKG=kr.tossfront.calendar
 adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton || true
 sleep 3
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
-adb shell pm grant $PKG android.permission.BLUETOOTH_CONNECT 2>/dev/null || true      # 처음 한 번 허용해 둔 상태 (실사용과 같게)
-adb shell pm grant $PKG android.permission.BLUETOOTH_ADVERTISE 2>/dev/null || true
+echo "== 블루투스 권한 부여: $(adb shell pm grant $PKG android.permission.BLUETOOTH_CONNECT 2>&1 | tr -d "\r") / $(adb shell pm grant $PKG android.permission.BLUETOOTH_ADVERTISE 2>&1 | tr -d "\r") / $(adb shell dumpsys package $PKG | grep -E "BLUETOOTH_(CONNECT|ADVERTISE): granted" | tr -d " \r" | tr "\n" " ")"
 adb shell am force-stop $PKG
 adb shell am start -W -n $PKG/.MainActivity >/dev/null
 sleep 15                                   # 화면 준비 + 잠금 화면 서비스 시작
@@ -38,10 +37,13 @@ before=$(adb logcat -d -s TFCal | grep -c "TFCAL_KBD open")
 adb shell input swipe $((W / 5)) $((H / 2)) $((W * 4 / 5)) $((H / 2)) 200
 sleep 1.2
 after=$(adb logcat -d -s TFCal | grep -c "TFCAL_KBD open")
+echo "== 밀기 뒤 맨 앞 창: $(adb shell dumpsys window | grep -m1 mCurrentFocus | tr -d "\r")"
+echo "== 밀기 뒤 맨 앞 화면: $(top | tr -d "\r")"
 if [ "$after" -gt "$before" ]; then echo "::notice title=KBD::손가락 오른쪽 밀기 → 키보드 패드 열림"
 else echo "::error::손가락으로 오른쪽으로 밀어도 키보드 패드가 열리지 않았습니다"; fail=1; fi
 adb shell input swipe $((W * 4 / 5)) $((H / 2)) $((W / 5)) $((H / 2)) 200      # 왼쪽으로 밀어 일정판으로
 sleep 1
+echo "== 왼쪽 밀기 뒤 맨 앞 창: $(adb shell dumpsys window | grep -m1 mCurrentFocus | tr -d "\r")"
 
 # ── 3) ● · ■ 로 나가면 다시 맨 앞으로 ──
 for key in KEYCODE_HOME KEYCODE_APP_SWITCH; do

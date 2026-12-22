@@ -493,11 +493,13 @@ public class MainActivity extends Activity {
                     for (String n : need) {
                         if (checkSelfPermission(n) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                             dismissing = true;                      // 권한 창이 떠도 다시 끌어오지 않게
+                            Log.i(TAG, "kbd: asking Bluetooth permission (" + n + ")");
                             requestPermissions(need, 7);
                             return;
                         }
                     }
                 }
+                Log.i(TAG, "kbd: register");
                 kbd().register();
             });
         }
