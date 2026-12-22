@@ -6,18 +6,21 @@ adb wait-for-device
 adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0
 adb shell 'setprop persist.sys.timezone Asia/Seoul' || true
 adb install -r "$APK" || exit 1
+adb logcat -G 16M || true                        # 에뮬레이터의 구글 앱들이 기록을 쏟아내 버퍼가 넘치지 않게
 adb logcat -c
+adb logcat -s TFCal:V > "$OUT/tfcal-stream.log" 2>/dev/null &   # 일정판 기록만 처음부터 따로 받아 둔다 (버퍼가 넘쳐도 안 잃게)
+STREAM=$!
 adb shell am start -W -n kr.tossfront.calendar/.MainActivity
 ok=""
 for i in $(seq 90); do
-  if adb logcat -d -s TFCal | grep -q TFCAL_READY; then ok=1; break; fi
+  if grep -q TFCAL_READY "$OUT/tfcal-stream.log" 2>/dev/null; then ok=1; break; fi
   sleep 2
 done
 sleep 4
 adb exec-out screencap -p > "$OUT/screen.png"
 adb shell input keyevent KEYCODE_BACK; sleep 2
 top=$(adb shell dumpsys activity activities | grep -m1 -E "mResumedActivity|topResumedActivity" || true)
-adb logcat -d -s TFCal > "$OUT/tfcal.log"
+kill $STREAM 2>/dev/null; cp "$OUT/tfcal-stream.log" "$OUT/tfcal.log"
 adb logcat -d > "$OUT/logcat.txt"
 echo "== TFCal 로그"; cat "$OUT/tfcal.log"
 echo "== 맨 위 화면: $top"
