@@ -1253,20 +1253,27 @@
   function kbdState() { try { return JSON.parse(APP && APP.kbdState ? APP.kbdState() : '{}') || {}; } catch (e) { return {}; } }
   function renderKbdState() {
     var st = APP ? KBD_ST : { why: '앱에서만 됩니다' }, el = $('kbdState');
-    var on = st.connected, txt = on ? '연결됨 · ' + (st.host || 'PC') : st.why ? st.why : st.registered ? 'PC 에서 연결을 기다리는 중' : '준비 중';
-    el.textContent = txt; el.className = on ? 'on' : st.why ? 'bad' : '';
+    var on = st.connected, bad = !on && !st.connecting && st.why, pcs = st.paired || [];
+    el.textContent = on ? '연결됨 · ' + (st.host || 'PC') : st.connecting ? st.connecting + ' 에 연결하는 중…' : bad ? st.why
+      : !st.registered ? '준비 중' : pcs.length ? '페어링만 됨 · 아래 PC 를 눌러 연결하세요' : '[새 PC 연결] 을 누르세요';
+    el.className = on ? 'on' : bad ? 'bad' : '';
     var acts = '';
     if (APP && APP.kbdState) {
       (st.paired || []).forEach(function (p) { acts += '<button class="pc" data-pc="' + esc(p.address) + '">' + esc(p.name) + ' 연결</button>'; });
-      acts += '<button id="kbdNew">새 PC 연결</button><button id="kbdBt">블루투스 설정</button>';
+      acts += '<button id="kbdNew">새 PC 연결</button><button id="kbdBt">블루투스 설정</button><button id="kbdLogBtn">진단 기록</button>';
     }
     $('kbdActs').innerHTML = acts;
     [].forEach.call(document.querySelectorAll('#kbdActs [data-pc]'), function (b) { b.addEventListener('click', function () { APP.kbdConnect(b.dataset.pc); toast(b.textContent.replace(' 연결', '') + ' 에 연결하는 중…'); }); });
     if ($('kbdNew')) $('kbdNew').addEventListener('click', function () {
       APP.kbdDiscoverable();
-      toast('2분 동안 PC 에서 이 기기가 보입니다 — PC 블루투스 설정에서 "토스 프론트 키보드" 를 추가하세요');
+      toast('2분 동안 PC 에서 보입니다 — PC 의 장치 추가 › Bluetooth 에서 "' + (KBD_ST.me || '이 기기 이름') + '" 을 고르세요');
     });
     if ($('kbdBt')) $('kbdBt').addEventListener('click', function () { APP.openBluetoothSettings(); });
+    if ($('kbdLogBtn')) $('kbdLogBtn').addEventListener('click', function () { $('kbdLog').hidden = !$('kbdLog').hidden; renderKbdState(); });
+    if (!$('kbdLog').hidden) {
+      $('kbdLog').textContent = ['이 기기 이름: ' + (st.me || '?') + ' · 등록 ' + (st.registered ? '됨' : '안 됨') + ' · 페어링된 PC ' + pcs.length + '대'].concat(st.trace || []).join('\n');
+      $('kbdLog').scrollTop = $('kbdLog').scrollHeight;
+    }
   }
   function renderKbd() {
     var list = keysList();

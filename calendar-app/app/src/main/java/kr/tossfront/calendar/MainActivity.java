@@ -286,7 +286,7 @@ public class MainActivity extends Activity {
 
     private BtKeyboard kbd;
     private BtKeyboard kbd() {
-        if (kbd == null) kbd = new BtKeyboard(this, json -> runOnUiThread(() -> {
+        if (kbd == null) kbd = BtKeyboard.get(this, json -> runOnUiThread(() -> {
             if (web != null) web.evaluateJavascript("window.TFCal && TFCal.onKbd && TFCal.onKbd(" + JSONObject.quote(json) + ")", null);
         }));
         return kbd;
@@ -347,6 +347,7 @@ public class MainActivity extends Activity {
         resumed = true; topResumed = true; ui.removeCallbacks(bringBack); bringTries = 0;
         dismissing = false;          // 일정판이 직접 연 화면 · 권한 창이 끝나고 다시 앞에 왔다 (권한 창은 onStop 없이 가리기만 한다)
         web.evaluateJavascript("window.TFCal && TFCal.resumed && TFCal.resumed()", null);
+        if (kbd != null && kbd.permitted()) kbd.register();   // 블루투스 설정에 다녀온 뒤: 풀렸으면 다시 등록하고 PC 에 연결
     }
     @Override protected void onPause() { resumed = false; ui.removeCallbacks(barWatch); covered("pause"); if (sp != null) { sp.stop(); sp = null; } if (nfc != null) try { nfc.disableReaderMode(this); } catch (Exception ignored) { } web.onPause(); super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# 에뮬레이터의 블루투스(netsim)에 가상 PC 를 붙여 키보드 패드를 끝까지 시험한다.
+set -u
+APK=$1; PKG=kr.tossfront.calendar
+adb install -r "$APK"
+adb shell pm grant $PKG android.permission.BLUETOOTH_CONNECT
+adb shell pm grant $PKG android.permission.BLUETOOTH_ADVERTISE
+adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
+adb shell cmd bluetooth_manager enable; sleep 5
+echo "== HID 장치 기능 설정: $(adb shell getprop | grep -i 'bluetooth.profile.hid' | tr -d '\r' | tr '\n' ' ')"
+adb shell am start -W -n $PKG/.MainActivity
+for i in $(seq 60); do adb shell run-as $PKG cat files/tfcal_marks.txt 2>/dev/null | grep -q TFCAL_READY && break; sleep 2; done
+sleep 6
+read -r W H <<< "$(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+' | tr x ' ')"
+adb shell input swipe $((W / 5)) $((H / 2)) $((W * 4 / 5)) $((H / 2)) 200; sleep 2
+python3 calendar-app/ci/bt_pc.py; rc=$?
+adb exec-out screencap -p > out-bt.png
+adb logcat -d | grep -iE "HidDevice|btif_hd|bta_hd|hidd_|TFCal *: kbd" | tail -60 > out-bt.log
+[ $rc = 0 ] || tail -30 out-bt.log
+exit $rc

@@ -1,0 +1,35 @@
+# 키보드 패드를 가상 PC(Bumble)에 실제로 연결해 키가 도착하는지 본다
+name: bt-keyboard
+on:
+  push:
+    paths: ["calendar-app/**/BtKeyboard.java", "calendar-app/**/KeySeq.java", "calendar-app/ci/bt_pc.py", "calendar-app/ci/emu-bt.sh", ".github/workflows/bt-keyboard.yml"]
+permissions: { contents: read }
+jobs:
+  bt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q bumble==0.0.236 grpcio protobuf
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+      - working-directory: calendar-app
+        run: gradle --no-daemon -q assembleDebug -PappVersion=1.0.0
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -skin 800x1280
+          script: bash calendar-app/ci/emu-bt.sh calendar-app/app/build/outputs/apk/debug/app-debug.apk
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: bt-keyboard, path: "out-bt.*", if-no-files-found: ignore }
