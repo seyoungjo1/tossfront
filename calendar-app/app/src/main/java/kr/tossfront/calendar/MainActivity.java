@@ -179,6 +179,11 @@ public class MainActivity extends Activity {
             @Override
             public boolean onConsoleMessage(ConsoleMessage m) {
                 Log.i(TAG, "console " + m.messageLevel() + " " + m.message() + " @" + m.sourceId() + ":" + m.lineNumber());
+                String t = m.message();
+                if (t != null && (t.startsWith("TFCAL_READY") || t.startsWith("TFCAL_KBD") || m.messageLevel() == ConsoleMessage.MessageLevel.ERROR)) {
+                    // 시험이 기록 버퍼(에뮬레이터 소음으로 넘침)에 기대지 않고 확인할 수 있게 앱 안 파일에도 남긴다
+                    try (java.io.FileWriter w = new java.io.FileWriter(new java.io.File(getFilesDir(), "tfcal_marks.txt"), true)) { w.write(t + "\n"); } catch (Exception ignored) { }
+                }
                 return true;
             }
         });

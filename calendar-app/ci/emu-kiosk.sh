@@ -33,10 +33,10 @@ if [ "$v1" = true ] && [ "$v2" != false ]; then echo "::error::버튼 줄이 0.4
 [ -n "$v1" ] || echo "::warning::시스템 보고에서 버튼 줄 상태를 읽지 못했습니다 (위 원문 참고)"
 
 # ── 2) 손가락으로 오른쪽 밀기 → 키보드 패드 (실제 안드로이드 터치) ──
-before=$(adb logcat -d -s TFCal | grep -c "TFCAL_KBD open")
+before=$(adb shell run-as $PKG cat files/tfcal_marks.txt 2>/dev/null | grep -c "TFCAL_KBD open")
 adb shell input swipe $((W / 5)) $((H / 2)) $((W * 4 / 5)) $((H / 2)) 200
 sleep 1.2
-after=$(adb logcat -d -s TFCal | grep -c "TFCAL_KBD open")
+after=$(adb shell run-as $PKG cat files/tfcal_marks.txt 2>/dev/null | grep -c "TFCAL_KBD open")
 echo "== 밀기 뒤 맨 앞 창: $(adb shell dumpsys window | grep -m1 mCurrentFocus | tr -d "\r")"
 echo "== 밀기 뒤 맨 앞 화면: $(top | tr -d "\r")"
 if [ "$after" -gt "$before" ]; then echo "::notice title=KBD::손가락 오른쪽 밀기 → 키보드 패드 열림"

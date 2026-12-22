@@ -13,7 +13,8 @@ STREAM=$!
 adb shell am start -W -n kr.tossfront.calendar/.MainActivity
 ok=""
 for i in $(seq 90); do
-  if grep -q TFCAL_READY "$OUT/tfcal-stream.log" 2>/dev/null || adb logcat -d -s TFCal 2>/dev/null | grep -q TFCAL_READY; then ok=1; break; fi
+  if adb shell run-as kr.tossfront.calendar cat files/tfcal_marks.txt 2>/dev/null | grep -q TFCAL_READY \
+     || grep -q TFCAL_READY "$OUT/tfcal-stream.log" 2>/dev/null; then ok=1; break; fi
   if ! kill -0 $STREAM 2>/dev/null; then adb logcat -s TFCal:V >> "$OUT/tfcal-stream.log" 2>/dev/null & STREAM=$!; fi   # 따로 받기가 끊겼으면 다시
   sleep 2
 done
@@ -25,8 +26,10 @@ kill $STREAM 2>/dev/null; cp "$OUT/tfcal-stream.log" "$OUT/tfcal.log"
 adb logcat -d > "$OUT/logcat.txt"
 echo "== TFCal 로그"; cat "$OUT/tfcal.log"
 echo "== 맨 위 화면: $top"
-ready=$(grep -m1 -o 'TFCAL_READY[^@]*' "$OUT/tfcal.log" || true)
-errs=$(grep -c "console ERROR" "$OUT/tfcal.log" || true)
+adb shell run-as kr.tossfront.calendar cat files/tfcal_marks.txt > "$OUT/marks.txt" 2>/dev/null || true
+ready=$(grep -m1 -o 'TFCAL_READY[^@]*' "$OUT/marks.txt" "$OUT/tfcal.log" 2>/dev/null | head -1 | sed 's/^[^:]*://' || true)
+e1=$(grep -c "console ERROR" "$OUT/tfcal.log" 2>/dev/null); e2=$(grep -vcE "^TFCAL_(READY|KBD)|^$" "$OUT/marks.txt" 2>/dev/null)
+errs=$(( ${e1:-0} + ${e2:-0} ))
 echo "::notice title=TFCAL::ready='${ready}' console_errors=${errs} top='${top}'"
 # 원인을 찾을 수 있게 앱 로그 끝부분을 결과 메모로도 남긴다 (로그 파일을 못 받는 곳에서도 보이게)
 tail -n 15 "$OUT/tfcal.log" | sed 's/%/%25/g' | while IFS= read -r line; do echo "::notice title=TFCAL-LOG::${line}"; done
@@ -39,6 +42,6 @@ if [ -z "$ok" ]; then
   grep -E "kr.tossfront.calendar|TFCal|chromium" "$OUT/logcat.txt" | tail -n 15 | cut -c1-200
   exit 1
 fi
-[ "$errs" = "0" ] || { echo "::error::화면 오류 ${errs}건"; grep "console ERROR" "$OUT/tfcal.log" | head -5 | sed 's/^/::error::/'; exit 1; }
+[ "$errs" = "0" ] || { echo "::error::화면 오류 ${errs}건"; { grep "console ERROR" "$OUT/tfcal.log"; grep -v -E "^TFCAL_(READY|KBD)" "$OUT/marks.txt"; } | head -5 | sed 's/^/::error::/'; exit 1; }
 echo "$top" | grep -q kr.tossfront.calendar || { echo "::error::뒤로 가기 뒤 앱이 맨 위에 없습니다"; exit 1; }
 echo "모두 통과"
