@@ -418,3 +418,25 @@ body.unlocked .ft-btn.lock { color: #03b26c; }
 .names .nm.on { background: var(--blue); }
 .names .nm.on button, .names .nm.on b { color: #fff; }
 .row2 { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+
+/* PC 키보드 패드 */
+.kbd[hidden] { display: none; }                   /* display:flex 가 hidden 을 덮지 않게 */
+.kbd { position: fixed; inset: 0; z-index: 45; background: var(--bg); color: var(--t1); display: flex; flex-direction: column; padding: 34px 30px 22px; gap: 18px; }
+.kbd-in { animation: kbdIn .22s ease-out; } .kbd-out { animation: kbdOut .2s ease-in forwards; }
+@keyframes kbdIn { from { transform: translateX(-100%); } } @keyframes kbdOut { to { transform: translateX(-100%); } }
+.kbd-top { display: flex; flex-direction: column; gap: 12px; }
+.kbd-title { font-size: 30px; font-weight: 800; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.kbd-title span { font-size: 16px; font-weight: 700; padding: 6px 12px; border-radius: 999px; background: var(--card); color: var(--t3); }
+.kbd-title span.on { background: #e8f8ef; color: #03a45c; } .kbd-title span.bad { background: #fdecee; color: var(--red); }
+.kbd-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.kbd-acts button { padding: 10px 14px; border-radius: 12px; background: var(--card); font-weight: 700; font-size: 15px; color: var(--t2); }
+.kbd-acts button.pc { background: var(--blue-soft); color: var(--blue); }
+.kbd-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: minmax(150px, 1fr); gap: 16px; overflow-y: auto; align-content: start; }
+.kbd-grid button { background: var(--card); border-radius: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 14px 8px; color: var(--t1); box-shadow: 0 1px 3px rgba(0,0,0,.06); transition: transform .08s; }
+.kbd-grid button:active, .kbd-grid button.hit { transform: scale(.94); background: var(--blue-soft); }
+.kbd-grid .ki { width: 64px; height: 64px; display: grid; place-items: center; font-size: 46px; line-height: 1; }
+.kbd-grid .ki img { width: 64px; height: 64px; object-fit: contain; border-radius: 14px; }
+.kbd-grid .ki svg { width: 54px; height: 54px; fill: none; stroke: var(--blue); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.kbd-grid .kl { font-size: 19px; font-weight: 800; text-align: center; word-break: keep-all; }
+.kbd-grid .kk { font-size: 12px; color: var(--t4); font-weight: 600; }
+.kbd-hint { text-align: center; color: var(--t4); font-size: 14px; font-weight: 600; }

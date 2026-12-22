@@ -308,7 +308,7 @@
   }
   function poll() {
     clearTimeout(pollT);
-    fetchMemo(); fetchManual();
+    fetchMemo(); fetchManual(); fetchKeys();
     var p;
     if (!S.url) p = fetchFull();                          // 랜으로 받은 것이 있으면 그것, 없으면 예시
     else if (metaMode === false && Date.now() - metaTried < 3600000) p = fetchFull();   // Meta 가 없던 주소도 1시간마다 다시 확인
@@ -1223,8 +1223,97 @@
   if (!APP && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(function () { /* 무시 */ });
   }
+
+  /* ── PC 키보드 패드 (블루투스 키보드) ──
+     일정판을 오른쪽으로 밀면 나오고 왼쪽으로 밀면 돌아간다 (잠겨 있어도). 버튼은 키보드 설정 사이트가 Firestore 에 저장한 것을 받는다 */
+  var FS_BASE = localStorage.getItem('tfcal.fsBase') || 'https://firestore.googleapis.com/v1/projects/calandar-80762/databases/(default)/documents';
+  var KEYS = null, KBD_ST = {};
+  function boardName() {
+    var b = boardBase(), m = b && b.indexOf(DEFAULT_DB + '/') === 0 && /\/tossfront\/([a-z0-9_-]{8,40})$/.exec(b);
+    return m ? m[1] : '';
+  }
+  function keysList() {
+    if (KEYS && KEYS.length) return KEYS;
+    try { var c = JSON.parse(localStorage.getItem('tfcal.keys') || 'null'); if (c && c.board === boardName() && c.list && c.list.length) return c.list; } catch (e) { /* 무시 */ }
+    return (window.KBD && KBD.DEFAULT) || [];
+  }
+  function fetchKeys() {
+    var n = boardName(); if (!n) return Promise.resolve();
+    return fetch(FS_BASE + '/tossfront/' + n, { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      var raw = d && d.fields && d.fields.buttons && d.fields.buttons.stringValue;
+      if (!raw) return;
+      var list = JSON.parse(raw);
+      if (!Array.isArray(list)) return;
+      var same = JSON.stringify(list) === JSON.stringify(KEYS);
+      KEYS = list;
+      try { localStorage.setItem('tfcal.keys', JSON.stringify({ board: n, list: list })); } catch (e) { /* 무시 */ }
+      if (!same && !$('kbd').hidden) renderKbd();
+    }).catch(function () { /* 인터넷이 끊기면 저장해 둔 것 */ });
+  }
+  function kbdState() { try { return JSON.parse(APP && APP.kbdState ? APP.kbdState() : '{}') || {}; } catch (e) { return {}; } }
+  function renderKbdState() {
+    var st = APP ? KBD_ST : { why: '앱에서만 됩니다' }, el = $('kbdState');
+    var on = st.connected, txt = on ? '연결됨 · ' + (st.host || 'PC') : st.why ? st.why : st.registered ? 'PC 에서 연결을 기다리는 중' : '준비 중';
+    el.textContent = txt; el.className = on ? 'on' : st.why ? 'bad' : '';
+    var acts = '';
+    if (APP && APP.kbdState) {
+      (st.paired || []).forEach(function (p) { acts += '<button class="pc" data-pc="' + esc(p.address) + '">' + esc(p.name) + ' 연결</button>'; });
+      acts += '<button id="kbdNew">새 PC 연결</button><button id="kbdBt">블루투스 설정</button>';
+    }
+    $('kbdActs').innerHTML = acts;
+    [].forEach.call(document.querySelectorAll('#kbdActs [data-pc]'), function (b) { b.addEventListener('click', function () { APP.kbdConnect(b.dataset.pc); toast(b.textContent.replace(' 연결', '') + ' 에 연결하는 중…'); }); });
+    if ($('kbdNew')) $('kbdNew').addEventListener('click', function () {
+      APP.kbdDiscoverable();
+      toast('2분 동안 PC 에서 이 기기가 보입니다 — PC 블루투스 설정에서 "토스 프론트 키보드" 를 추가하세요');
+    });
+    if ($('kbdBt')) $('kbdBt').addEventListener('click', function () { APP.openBluetoothSettings(); });
+  }
+  function renderKbd() {
+    var list = keysList();
+    $('kbdGrid').innerHTML = list.map(function (k, i) {
+      return '<button data-k="' + i + '"><span class="ki">' + (window.KBD ? KBD.icon(k.icon) : '') + '</span><span class="kl">' + esc(k.label || '') + '</span></button>';
+    }).join('');
+    [].forEach.call(document.querySelectorAll('#kbdGrid [data-k]'), function (b) {
+      b.addEventListener('click', function () {
+        var k = list[+b.dataset.k]; if (!k) return;
+        if (!(APP && APP.kbdSend)) { toast('토스 프론트 앱에서만 키를 보낼 수 있습니다', true); return; }
+        var r = APP.kbdSend(JSON.stringify(k.seq || []));
+        if (r) toast(r, true); else { b.classList.add('hit'); setTimeout(function () { b.classList.remove('hit'); }, 180); }
+      });
+    });
+    KBD_ST = kbdState(); renderKbdState();
+  }
+  function kbdOpen() {
+    if (!$('kbd').hidden) return;
+    var el = $('kbd'); el.hidden = false; el.className = 'kbd kbd-in';
+    renderKbd(); fetchKeys();
+    if (APP && APP.kbdStart) { try { APP.kbdStart(); } catch (e) { /* 무시 */ } }
+  }
+  function kbdClose() {
+    var el = $('kbd'); if (el.hidden) return;
+    el.className = 'kbd kbd-out'; setTimeout(function () { el.hidden = true; el.className = 'kbd'; }, 200);
+  }
+  (function () {   // 가로로 밀기: 오른쪽 → 키보드, 왼쪽 → 일정판
+    var x0 = null, y0 = 0, t0 = 0, moved = false;
+    window.addEventListener('pointerdown', function (e) {
+      if (!$('sheet').hidden || !$('sleep').hidden) { x0 = null; return; }
+      x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); moved = false;
+    }, true);
+    window.addEventListener('pointerup', function (e) {
+      if (x0 == null) return;
+      var dx = e.clientX - x0, dy = e.clientY - y0; x0 = null;
+      if (Math.abs(dx) < 110 || Math.abs(dy) > Math.abs(dx) * 0.6 || Date.now() - t0 > 900) return;
+      moved = true;
+      if (dx > 0 && $('kbd').hidden) kbdOpen(); else if (dx < 0 && !$('kbd').hidden) kbdClose(); else moved = false;
+    }, true);
+    window.addEventListener('pointercancel', function () { x0 = null; }, true);
+    window.addEventListener('click', function (e) { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);   // 민 손가락이 버튼을 누르지 않게
+  })();
+
   var TRACE = [];
   window.TFCal = {
+    onKbd: function (j) { try { KBD_ST = JSON.parse(j) || {}; } catch (e) { KBD_ST = {}; } if (!$('kbd').hidden) renderKbdState(); },
+    kbdOpen: kbdOpen, kbdClose: kbdClose,
     onCardTrace: function (t) {
       TRACE.push(String(t)); if (TRACE.length > 14) TRACE.shift();
       var el = $('cardTrace'); if (el) { el.textContent = TRACE.join('\n'); el.scrollTop = el.scrollHeight; }
@@ -1241,6 +1330,6 @@
       if (name === 'memo') fetchMemo();
       status();
     },
-    back: function () { if (!$('sheet').hidden) { closeSheet(); return true; } if (!rolling) { goToday(); return true; } return false; },
+    back: function () { if (!$('sheet').hidden) { closeSheet(); return true; } if (!$('kbd').hidden) { kbdClose(); return true; } if (!rolling) { goToday(); return true; } return false; },
   };
 })();

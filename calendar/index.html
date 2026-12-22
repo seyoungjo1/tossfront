@@ -90,6 +90,16 @@
   </div>
 </div>
 
+<!-- PC 키보드 패드 (블루투스 키보드): 일정판을 오른쪽으로 밀면 나오고 왼쪽으로 밀면 돌아간다 -->
+<div class="kbd" id="kbd" hidden>
+  <div class="kbd-top">
+    <div class="kbd-title">PC 키보드<span id="kbdState"></span></div>
+    <div class="kbd-acts" id="kbdActs"></div>
+  </div>
+  <div class="kbd-grid" id="kbdGrid"></div>
+  <div class="kbd-hint">← 왼쪽으로 밀면 일정판</div>
+</div>
+
 <!-- 절전 화면 (저녁 7시 ~ 아침 7시): 검은 바탕에 흐린 시계만 -->
 <div class="sleep" id="sleep" hidden>
   <div class="s-box" id="sBox"><div class="s-time" id="sTime"></div><div class="s-date" id="sDate"></div><div class="s-note" id="sNote"></div></div>
@@ -101,6 +111,7 @@
 <script src="vendor/qrcode.js"></script>
 <script src="holidays.js"></script>
 <script src="domino.js"></script>
+<script src="kbd-icons.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

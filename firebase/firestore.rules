@@ -1,0 +1,28 @@
+rules_version = '2';
+// 일정판 키보드 버튼 (단축키 · 아이콘) — Firestore
+//   tossfront/<보드>        : 버튼 목록. 누구나 읽기(일정판이 받는다). 쓰기는 아래 비밀 문서를 같은 묶음(batch)으로 함께 써야만
+//   tossfront_auth/<보드>   : 쓰기 비밀번호 확인용. 아무도 못 읽음. 쓸 때 비밀번호가 맞아야 함
+// 버튼 문서의 _n 은 이번 묶음에서 비밀 문서에 새로 쓴 난수와 같아야 한다 → 비밀번호 없이 예전 값을 재사용해 덮어쓸 수 없다.
+// '여기에-쓰기-비밀번호' 를 실제 비밀번호로 바꿔 Firebase 콘솔 → Firestore → 규칙 에 붙여 넣는다.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function authPath(board) { return /databases/$(database)/documents/tossfront_auth/$(board); }
+    match /tossfront/{board} {
+      allow read: if board.matches('^[a-z0-9_-]{8,40}$');
+      allow create, update: if board.matches('^[a-z0-9_-]{8,40}$')
+        && request.resource.data._n is string && request.resource.data._n.size() >= 16
+        && getAfter(authPath(board)).data.n == request.resource.data._n
+        && (!exists(authPath(board)) || get(authPath(board)).data.n != request.resource.data._n)
+        && request.resource.data.keys().hasOnly(['_n', 'buttons', 'updatedAt'])
+        && request.resource.data.buttons is string && request.resource.data.buttons.size() < 900000;
+      allow delete: if false;
+    }
+    match /tossfront_auth/{board} {
+      allow read: if false;
+      allow create, update: if board.matches('^[a-z0-9_-]{8,40}$')
+        && request.resource.data.pw == '여기에-쓰기-비밀번호'
+        && request.resource.data.keys().hasOnly(['pw', 'n']);
+      allow delete: if false;
+    }
+  }
+}
