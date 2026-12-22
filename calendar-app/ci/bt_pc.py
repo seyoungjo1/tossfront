@@ -99,10 +99,13 @@ async def main():
         c = await asyncio.wait_for(pc.connect(addr, transport=BT_BR_EDR_TRANSPORT), 30)
 
         async def consent():
-            for _ in range(20):
-                if await run(tap, r'^(pair|페어링|ok|확인)', True):
+            for i in range(20):
+                if await run(tap, r'^(pair|pair & connect|페어링|ok|확인)$', i % 5 != 4):
                     return
-                await asyncio.sleep(1)
+                if i == 3:                                   # shown as a notification instead of a dialog
+                    adb('cmd', 'statusbar', 'expand-notifications'); await asyncio.sleep(1)
+                    await run(tap, r'pair|페어링')
+                await asyncio.sleep(0.5)
         t = asyncio.create_task(consent())
         await asyncio.wait_for(c.authenticate(), 60)
         await asyncio.wait_for(c.encrypt(), 20)

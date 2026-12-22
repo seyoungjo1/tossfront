@@ -10,6 +10,7 @@ adb shell pm grant $PKG android.permission.BLUETOOTH_CONNECT
 adb shell pm grant $PKG android.permission.BLUETOOTH_ADVERTISE
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
 adb shell cmd bluetooth_manager enable; sleep 5
+adb shell settings put secure immersive_mode_confirmations confirmed      # "전체 화면" 안내 창이 패드를 덮지 않게
 echo "== HID 장치 기능 설정: $(adb shell getprop | grep -i 'bluetooth.profile.hid' | tr -d '\r' | tr '\n' ' ')"
 adb shell am start -W -n $PKG/.MainActivity
 for i in $(seq 60); do adb shell run-as $PKG cat files/tfcal_marks.txt 2>/dev/null | grep -q TFCAL_READY && break; sleep 2; done
