@@ -12,6 +12,9 @@
 body { margin: 0; background: var(--bg); color: var(--t1); font: 500 16px/1.5 "Pretendard", system-ui, sans-serif; letter-spacing: -0.02em; -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; border: 0; background: none; }
+/* 등록 사이트 안에 들어갈 때 (?embed=1): 제목 · 연결 칸 없이 */
+body.embed { background: var(--card); } body.embed .wrap { padding: 16px; } body.embed h1, body.embed .sub, body.embed #conn { display: none; }
+body.embed .card { padding: 4px 0 16px; }
 .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 60px; }
 h1 { font-size: 26px; margin: 0 0 4px; } .sub { color: var(--t3); margin: 0 0 20px; font-size: 15px; }
 .card { background: var(--card); border-radius: 20px; padding: 20px; margin-bottom: 16px; }
@@ -58,7 +61,7 @@ input.bad { border-color: var(--red); }
   <h1>키보드 패드 설정</h1>
   <p class="sub">토스 프론트 일정판을 오른쪽으로 밀면 나오는 PC 키보드 패드의 버튼(이름 · 아이콘 · 단축키)을 정합니다. 저장하면 일정판이 1분 안에 받아 갑니다.</p>
 
-  <div class="card">
+  <div class="card" id="conn">
     <div class="row">
       <div class="f"><label>보드 이름</label><input id="cBoard" placeholder="예: osan2353" autocomplete="off" spellcheck="false"></div>
       <div class="f"><label>쓰기 비밀번호 (등록 사이트와 같음)</label><div class="pw"><input id="cPw" type="password" name="tfcal-board-key" autocomplete="new-password" readonly spellcheck="false"><button class="btn" type="button" id="cEye">보기</button></div></div>
@@ -66,6 +69,7 @@ input.bad { border-color: var(--red); }
     </div>
     <div class="msg" id="cMsg"></div>
   </div>
+  <div class="msg" id="eMsg"></div>
 
   <div class="cols" id="main" hidden>
     <div class="card">
@@ -91,7 +95,10 @@ input.bad { border-color: var(--red); }
   var PROJ = q.get('project') || 'calandar-80762';
   var K = 'tfcal.admin';                              // 등록 사이트와 같은 보드 이름 · 비밀번호를 쓴다
   var C = {}; try { C = JSON.parse(localStorage.getItem(K) || '{}') || {}; } catch (e) { C = {}; }
-  var LIST = [], sel = -1, dirty = false;
+  var LIST = [], sel = -1, dirty = false, EMBED = q.get('embed') === '1';
+  if (EMBED) document.body.classList.add('embed');
+  function tellHeight() { if (EMBED && parent !== window) parent.postMessage({ tfKeysHeight: document.documentElement.scrollHeight }, location.origin); }
+  if (EMBED && window.ResizeObserver) new ResizeObserver(tellHeight).observe(document.body);
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function msg(id, t, bad) { $(id).textContent = t || ''; $(id).className = 'msg ' + (bad ? 'bad' : 'ok'); }
 
@@ -155,7 +162,10 @@ input.bad { border-color: var(--red); }
       { update: { name: docName('tossfront', C.board), fields: { _n: { stringValue: n }, buttons: { stringValue: JSON.stringify(LIST) }, updatedAt: { integerValue: String(Date.now()) } } } }
     ] };
     return fetch(FS + ':commit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
-      if (r.status === 403) { C.pw = ''; save(); $('cPw').value = ''; $('cPw').classList.add('bad'); $('cPw').removeAttribute('readonly'); $('cPw').focus(); throw new Error('쓰기 비밀번호가 맞지 않습니다 — 위 칸에 다시 넣고 [불러오기] 를 누른 뒤 저장하세요'); }
+      if (r.status === 403) {
+        if (EMBED) throw new Error('쓰기 비밀번호가 맞지 않습니다 — 맨 위 연결 칸에서 비밀번호를 다시 넣고 [연결] 을 누른 뒤 저장하세요');
+        C.pw = ''; save(); $('cPw').value = ''; $('cPw').classList.add('bad'); $('cPw').removeAttribute('readonly'); $('cPw').focus(); throw new Error('쓰기 비밀번호가 맞지 않습니다 — 위 칸에 다시 넣고 [불러오기] 를 누른 뒤 저장하세요');
+      }
       if (!r.ok) throw new Error('저장하지 못했습니다 (HTTP ' + r.status + ')');
     });
   }
@@ -276,6 +286,9 @@ input.bad { border-color: var(--red); }
   });
   addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
   if (C.board && C.pw) $('cGo').click();
+  else if (EMBED) msg('eMsg', '맨 위에서 보드 이름과 쓰기 비밀번호를 넣고 [연결] 을 누르세요', true);
+  if (EMBED) { $('cMsg').id = 'cMsgHidden'; $('eMsg').id = 'cMsg'; }   // 연결 칸이 숨어 있으니 결과 안내를 보이는 자리에
+  tellHeight();
 })();
 </script>
 </body>
