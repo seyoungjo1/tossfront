@@ -31,7 +31,17 @@ echo "::notice title=NAVBAR::버튼 줄 보임  밀기 전=${v0:-?}  민 직후=
 if [ "$v1" = true ] && [ "$v2" != false ]; then echo "::error::버튼 줄이 0.4초 안에 숨지 않았습니다"; fail=1; fi
 [ -n "$v1" ] || echo "::warning::시스템 보고에서 버튼 줄 상태를 읽지 못했습니다 (위 원문 참고)"
 
-# ── 2) ● · ■ 로 나가면 다시 맨 앞으로 ──
+# ── 2) 손가락으로 오른쪽 밀기 → 키보드 패드 (실제 안드로이드 터치) ──
+before=$(adb logcat -d -s TFCal | grep -c "TFCAL_KBD open")
+adb shell input swipe $((W / 5)) $((H / 2)) $((W * 4 / 5)) $((H / 2)) 200
+sleep 1.2
+after=$(adb logcat -d -s TFCal | grep -c "TFCAL_KBD open")
+if [ "$after" -gt "$before" ]; then echo "::notice title=KBD::손가락 오른쪽 밀기 → 키보드 패드 열림"
+else echo "::error::손가락으로 오른쪽으로 밀어도 키보드 패드가 열리지 않았습니다"; fail=1; fi
+adb shell input swipe $((W * 4 / 5)) $((H / 2)) $((W / 5)) $((H / 2)) 200      # 왼쪽으로 밀어 일정판으로
+sleep 1
+
+# ── 3) ● · ■ 로 나가면 다시 맨 앞으로 ──
 for key in KEYCODE_HOME KEYCODE_APP_SWITCH; do
   adb shell input keyevent $key
   t0=$(date +%s%N); back=""

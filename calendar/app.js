@@ -1285,6 +1285,7 @@
   }
   function kbdOpen() {
     if (!$('kbd').hidden) return;
+    console.log('TFCAL_KBD open');
     var el = $('kbd'); el.hidden = false; el.className = 'kbd kbd-in';
     renderKbd(); fetchKeys();
     if (APP && APP.kbdStart) { try { APP.kbdStart(); } catch (e) { /* 무시 */ } }
@@ -1307,6 +1308,18 @@
       if (dx > 0 && $('kbd').hidden) kbdOpen(); else if (dx < 0 && !$('kbd').hidden) kbdClose(); else moved = false;
     }, true);
     window.addEventListener('pointercancel', function () { x0 = null; }, true);
+    // 터치로도 판단한다 (기기에 따라 손가락 움직임을 브라우저가 가져가 pointerup 이 안 올 때)
+    var tx = null, ty = 0, tt = 0;
+    window.addEventListener('touchstart', function (e) {
+      if (!$('sheet').hidden || !$('sleep').hidden || e.touches.length !== 1) { tx = null; return; }
+      tx = e.touches[0].clientX; ty = e.touches[0].clientY; tt = Date.now();
+    }, { capture: true, passive: true });
+    window.addEventListener('touchend', function (e) {
+      if (tx == null || !e.changedTouches.length) return;
+      var t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty; tx = null;
+      if (Math.abs(dx) < 110 || Math.abs(dy) > Math.abs(dx) * 0.6 || Date.now() - tt > 900) return;
+      if (dx > 0 && $('kbd').hidden) { moved = true; kbdOpen(); } else if (dx < 0 && !$('kbd').hidden) { moved = true; kbdClose(); }
+    }, { capture: true, passive: true });
     window.addEventListener('click', function (e) { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);   // 민 손가락이 버튼을 누르지 않게
   })();
 

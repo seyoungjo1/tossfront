@@ -440,3 +440,6 @@ body.unlocked .ft-btn.lock { color: #03b26c; }
 .kbd-grid .kl { font-size: 19px; font-weight: 800; text-align: center; word-break: keep-all; }
 .kbd-grid .kk { font-size: 12px; color: var(--t4); font-weight: 600; }
 .kbd-hint { text-align: center; color: var(--t4); font-size: 14px; font-weight: 600; }
+
+/* 가로로 밀기(키보드 패드)는 앱이 처리한다: 브라우저가 가로 손가락 움직임을 가져가 pointercancel 을 보내지 않게. 세로 스크롤은 그대로 */
+html, body { touch-action: pan-y; }
