@@ -9,6 +9,8 @@ PKG=kr.tossfront.calendar
 adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton || true
 sleep 3
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
+adb shell pm grant $PKG android.permission.BLUETOOTH_CONNECT 2>/dev/null || true      # 처음 한 번 허용해 둔 상태 (실사용과 같게)
+adb shell pm grant $PKG android.permission.BLUETOOTH_ADVERTISE 2>/dev/null || true
 adb shell am force-stop $PKG
 adb shell am start -W -n $PKG/.MainActivity >/dev/null
 sleep 15                                   # 화면 준비 + 잠금 화면 서비스 시작

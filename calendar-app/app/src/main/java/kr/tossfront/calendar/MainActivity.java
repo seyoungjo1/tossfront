@@ -340,6 +340,7 @@ public class MainActivity extends Activity {
         super.onResume(); web.onResume(); web.resumeTimers(); hideBars(); readerMode(); applyLockTask();
         ui.removeCallbacks(barWatch); ui.post(barWatch);
         resumed = true; topResumed = true; ui.removeCallbacks(bringBack); bringTries = 0;
+        dismissing = false;          // 일정판이 직접 연 화면 · 권한 창이 끝나고 다시 앞에 왔다 (권한 창은 onStop 없이 가리기만 한다)
         web.evaluateJavascript("window.TFCal && TFCal.resumed && TFCal.resumed()", null);
     }
     @Override protected void onPause() { resumed = false; ui.removeCallbacks(barWatch); covered("pause"); if (sp != null) { sp.stop(); sp = null; } if (nfc != null) try { nfc.disableReaderMode(this); } catch (Exception ignored) { } web.onPause(); super.onPause(); }
