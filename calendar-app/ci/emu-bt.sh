@@ -5,7 +5,7 @@ APK=$1; PKG=kr.tossfront.calendar
 # 시계를 낮 10시로 고정: 밤에 돌면 절전 화면이 일정판을 덮어 터치 시험이 막힌다
 adb root >/dev/null 2>&1; sleep 2; adb wait-for-device
 adb shell settings put global auto_time 0; adb shell "date $(date +%m%d)1000$(date +%Y).00"; adb shell date
-adb install -r "$APK"
+adb logcat -G 16M; adb install -r "$APK"
 adb shell pm grant $PKG android.permission.BLUETOOTH_CONNECT
 adb shell pm grant $PKG android.permission.BLUETOOTH_ADVERTISE
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
@@ -19,6 +19,8 @@ read -r W H <<< "$(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+' | tr x
 adb shell input swipe $((W / 5)) $((H / 2)) $((W * 4 / 5)) $((H / 2)) 200; sleep 2
 python3 calendar-app/ci/bt_pc.py; rc=$?
 adb exec-out screencap -p > out-bt.png
+echo "== 앱이 죽은 기록"; adb logcat -d -b crash | tail -40; adb logcat -d -b all | grep -aE "am_kill|am_proc_died|am_crash|am_anr|Process $PKG|Killing .*$PKG|Force stopping $PKG|lowmemorykiller.*$PKG" | tail -15
+adb shell dumpsys activity exit-info $PKG | head -30
 adb logcat -d | grep -iE "HidDevice|btif_hd|bta_hd|hidd_|TFCal *: kbd" | tail -60 > out-bt.log
 [ $rc = 0 ] || tail -30 out-bt.log
 exit $rc
