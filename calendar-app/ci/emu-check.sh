@@ -13,7 +13,8 @@ STREAM=$!
 adb shell am start -W -n kr.tossfront.calendar/.MainActivity
 ok=""
 for i in $(seq 90); do
-  if grep -q TFCAL_READY "$OUT/tfcal-stream.log" 2>/dev/null; then ok=1; break; fi
+  if grep -q TFCAL_READY "$OUT/tfcal-stream.log" 2>/dev/null || adb logcat -d -s TFCal 2>/dev/null | grep -q TFCAL_READY; then ok=1; break; fi
+  if ! kill -0 $STREAM 2>/dev/null; then adb logcat -s TFCal:V >> "$OUT/tfcal-stream.log" 2>/dev/null & STREAM=$!; fi   # 따로 받기가 끊겼으면 다시
   sleep 2
 done
 sleep 4
