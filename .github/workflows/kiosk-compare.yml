@@ -7,7 +7,7 @@ jobs:
   cmp:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    strategy: { fail-fast: false, matrix: { app: [old, new], n: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { app: [new], n: [1, 2, 3] } }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
@@ -15,6 +15,7 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.14.3" }
+      - run: pip install -q pillow
       - run: |
           if [ "${{ matrix.app }}" = old ]; then git worktree add /tmp/app 5b1086a; else git worktree add /tmp/app HEAD; fi
           cd /tmp/app/calendar-app && gradle --no-daemon -q assembleDebug -PappVersion=1.0.0

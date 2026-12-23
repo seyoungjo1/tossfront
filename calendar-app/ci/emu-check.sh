@@ -8,6 +8,7 @@ adb shell 'setprop persist.sys.timezone Asia/Seoul' || true
 # 시계를 낮 10시로 고정: 밤에 돌면 절전 화면이 일정판을 덮어 터치 시험이 막힌다
 adb root >/dev/null 2>&1; sleep 2; adb wait-for-device
 adb shell settings put global auto_time 0; adb shell "date $(date +%m%d)1000$(date +%Y).00"; adb shell date
+adb shell settings put secure immersive_mode_confirmations confirmed    # "전체 화면" 안내 창이 일정판 앞을 막지 않게
 adb install -r "$APK" || exit 1
 adb logcat -G 16M || true                        # 에뮬레이터의 구글 앱들이 기록을 쏟아내 버퍼가 넘치지 않게
 adb logcat -c
@@ -39,6 +40,10 @@ tail -n 15 "$OUT/tfcal.log" | sed 's/%/%25/g' | while IFS= read -r line; do echo
 grep -E "chromium|WebView|AndroidRuntime|FATAL" "$OUT/logcat.txt" | grep -iE "error|fatal|exception" | tail -n 8 | while IFS= read -r line; do echo "::notice title=LOGCAT::${line}"; done
 if [ -z "$ok" ]; then
   echo "::error::화면 준비 표시(TFCAL_READY)가 나오지 않았습니다"
+  python3 calendar-app/ci/shot.py notready || true
+  echo "== 앱 프로세스: $(adb shell ps -A -o PID,ETIME,NAME | grep -E "tossfront|webview|sandboxed" | tr -d "\r" | tr "\n" "|")"
+  echo "== marks: $(adb shell run-as kr.tossfront.calendar cat files/tfcal_marks.txt 2>&1 | head -3)"
+  adb logcat -d | grep -aE " (chromium|cr_|TFCal|WebView|ActivityManager: (Kill|Start proc|Process))" | grep -aE "tossfront|chromium|TFCal|webview" | cut -c1-220 | tail -25
   echo "== 진단: 시스템 기록 줄 수 $(wc -l < "$OUT/logcat.txt"), 일정판 시작 요청 $(grep -c 'START u0.*kr.tossfront.calendar' "$OUT/logcat.txt"), bringBack $(grep -c bringBack "$OUT/logcat.txt"), covered $(grep -c covered "$OUT/logcat.txt")"
   echo "== 기록을 가장 많이 남긴 태그"; awk '{print $5" "$6}' "$OUT/logcat.txt" | sort | uniq -c | sort -rn | head -n 8
   echo "== 가장 흔한 줄 (숫자 지움)"; cut -c33- "$OUT/logcat.txt" | sed -E 's/[0-9]+/N/g' | sort | uniq -c | sort -rn | head -n 6 | cut -c1-200
