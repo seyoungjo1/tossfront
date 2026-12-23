@@ -199,15 +199,19 @@ final class BleKeyboard {
         BluetoothLeAdvertiser a = adapter.getBluetoothLeAdvertiser();
         if (a == null) { owner.log("BLE 알림(advertise) 미지원"); owner.fail("이 기기의 블루투스 칩이 BLE 키보드로 보이기를 지원하지 않습니다"); return; }
         String n = adapter.getName();
-        boolean fits = n != null && n.getBytes(StandardCharsets.UTF_8).length <= 29;      // scan response: 31 bytes
+        int len = n == null ? 99 : n.getBytes(StandardCharsets.UTF_8).length;
+        boolean first = len <= 22, fits = len <= 29;            // 31 bytes: flags 3 + service 4 + name 2+n; else the name goes in the scan response
         advertising = true;
         try {
             a.startAdvertising(new AdvertiseSettings.Builder().setConnectable(true).setTimeout(0)
                             .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY).setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH).build(),
-                    new AdvertiseData.Builder().addServiceUuid(new ParcelUuid(HID)).build(),
-                    new AdvertiseData.Builder().setIncludeDeviceName(fits).build(), adv);
+                    new AdvertiseData.Builder().addServiceUuid(new ParcelUuid(HID)).setIncludeDeviceName(first).build(),
+                    new AdvertiseData.Builder().setIncludeDeviceName(fits && !first).build(), adv);
         } catch (RuntimeException e) { advertising = false; owner.log("BLE 알림 오류: " + e); owner.fail("BLE 키보드로 보이기 실패: " + e.getClass().getSimpleName()); }
     }
+
+    /** The device name changed: advertise again with the new one. */
+    void renamed() { ui.post(() -> { if (advertising) { hide(); ui.postDelayed(this::advertise, 300); } }); }
 
     private void hide() {
         if (!advertising) return;

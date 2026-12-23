@@ -1,8 +1,9 @@
 """A virtual PC that uses the board as a Bluetooth LE keyboard, on an Android whose HID Device profile is switched off
-(the state of the real device: the request returns true and nothing answers). Not Windows, not the real radio chip."""
+(the state of the real device: the request returns true and nothing answers). Like Windows it is a dual-mode PC that uses its public
+address and derives the classic key too, but it is not Windows and not the real radio chip."""
 import asyncio, re, time
 from bumble import hci
-from bumble.core import UUID, AdvertisingData
+from bumble.core import BT_BR_EDR_TRANSPORT, UUID, AdvertisingData
 from bumble.device import Device, DeviceConfiguration, Peer
 from bumble.keys import MemoryKeyStore
 from bumble.pairing import PairingConfig, PairingDelegate
@@ -11,6 +12,9 @@ import bt_pc as B
 from bt_pc import PKG, adb, ok, pad, run, shot, tap, trace, until
 
 HID = UUID.from_16_bits(0x1812)
+_K = PairingDelegate.KeyDistribution
+ALL_KEYS = _K.DISTRIBUTE_ENCRYPTION_KEY | _K.DISTRIBUTE_IDENTITY_KEY | _K.DISTRIBUTE_SIGNING_KEY | _K.DISTRIBUTE_LINK_KEY
+PUBLIC = hci.OwnAddressType.PUBLIC
 KEYS = ['0800000000000000', '0800070000000000', '0000000000000000']      # Win, Win+D, release
 
 
@@ -19,10 +23,11 @@ def count(s): return trace().count(s)
 
 async def main():
     async with await open_transport(B.netsim_spec()) as (src, sink):
-        pc = Device.from_config_with_hci(DeviceConfiguration(name='TEST-PC', address=hci.Address('F0:F1:F2:F3:F4:F5'), le_enabled=True, classic_enabled=False), src, sink)
+        pc = Device.from_config_with_hci(DeviceConfiguration(name='TEST-PC', address=hci.Address('F0:F1:F2:F3:F4:F5'), le_enabled=True, classic_enabled=True, class_of_device=0x02010C), src, sink)
         pc.keystore = MemoryKeyStore()
         # like Windows: secure pairing with a number to compare
-        pc.pairing_config_factory = lambda c: PairingConfig(sc=True, mitm=True, bonding=True, delegate=PairingDelegate(PairingDelegate.DISPLAY_OUTPUT_AND_YES_NO_INPUT))
+        pc.pairing_config_factory = lambda c: PairingConfig(sc=True, mitm=True, bonding=True, identity_address_type=PairingConfig.AddressType.PUBLIC,
+                                                            delegate=PairingDelegate(PairingDelegate.DISPLAY_OUTPUT_AND_YES_NO_INPUT, ALL_KEYS, ALL_KEYS))
         await pc.power_on()
 
         async def find(sec=25):
@@ -58,11 +63,19 @@ async def main():
         ok('BLE 키보드로 보이기 시작', await until(lambda: 'BLE 키보드로 보이는 중' in trace(), 15))
         await run(pad, 'new'); await asyncio.sleep(2); await run(shot, 'ble-new')
         ok('패드가 그대로 앞에 있음(검색 허용 창 없음)', PKG in adb('dumpsys window | grep -m1 mCurrentFocus'))
+        ok('이름이 Toss Keyboard 로 바뀜', await until(lambda: '이 기기 이름: Toss Keyboard' in trace(), 8)); await asyncio.sleep(1)
         a, n = await find()
-        ok('PC 목록에 이름과 함께 키보드로 보임', a is not None, f'{n}')
+        ok('PC 목록에 이름과 함께 키보드로 보임', a is not None and str(n) == 'Toss Keyboard', f'{n}')
+
+        print('== 1-2) PC 에서 일반 블루투스 항목을 잘못 고른 경우', flush=True)
+        try:
+            x = await asyncio.wait_for(pc.connect(adb('settings', 'get', 'secure', 'bluetooth_address'), transport=BT_BR_EDR_TRANSPORT), 20)
+            ok('기록에 일반으로 붙었다고 남음', await until(lambda: '신호 붙음 [일반]' in trace(), 8)); await run(shot, 'classic-pick')
+            await x.disconnect(); await asyncio.sleep(2)
+        except Exception as e: print(f'::warning::일반 블루투스로는 붙지 않음: {e!r}')
 
         print('== 2) PC 가 연결하고 페어링', flush=True)
-        c = await asyncio.wait_for(pc.connect(a), 30)
+        c = await asyncio.wait_for(pc.connect(a, own_address_type=PUBLIC), 30)
 
         async def consent():
             for i in range(40):
@@ -95,7 +108,7 @@ async def main():
         async def back(name, seen):
             a, _ = await find(40)
             if not ok(name + ': 다시 보임', a is not None): return None
-            c = await asyncio.wait_for(pc.connect(a), 30); await asyncio.wait_for(c.encrypt(), 20)
+            c = await asyncio.wait_for(pc.connect(a, own_address_type=PUBLIC), 30); await asyncio.wait_for(c.encrypt(), 20)
             got.clear(); await keyboard(c, got, False)
             ok(name + ': 일정판이 PC 를 알아봄', await until(lambda: count('(페어링됨)') > seen, 8))
             await asyncio.sleep(1)

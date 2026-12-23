@@ -101,12 +101,25 @@ final class BtKeyboard {
         ui.removeCallbacks(pairingOver); ui.postDelayed(pairingOver, ms);
     }
 
+    private static String unbond(int r) {
+        String[] t = {"", "인증 실패", "거절됨", "취소됨 (수락 창을 누르지 않음)", "PC 가 응답 없음", "검색 중이라 실패", "시간 초과", "너무 자주 시도함 (잠시 뒤 다시)", "PC 쪽에서 취소함", "지움"};
+        return r > 0 && r < t.length ? t[r] : "";
+    }
+
+    static final String BLE_NAME = "Toss Keyboard";
+    /** A name of its own, so that the PC's list does not mix this keyboard up with the device's old entry ("GMS on ARM64"). */
+    private void rename() {
+        try { if (!BLE_NAME.equals(adapter.getName())) log("이름 바꾸기 → " + adapter.setName(BLE_NAME)); } catch (RuntimeException e) { log("이름 바꾸기 오류: " + e); }
+    }
+
     private volatile boolean bonding;
     /**
      * Android shows "pair with this PC?" as a window only if this device was searching for others within the last minute;
      * otherwise it is a notification, invisible behind the full-screen board. So search briefly while a new PC is awaited.
      */
     void askInWindow() {
+        log("──── [새 PC 연결] 누름");
+        why = ""; rename(); push();
         ui.removeCallbacks(search);
         search.run();
     }
@@ -128,6 +141,10 @@ final class BtKeyboard {
         IntentFilter f = new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
         f.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
         f.addAction(BluetoothDevice.ACTION_PAIRING_REQUEST);
+        f.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
+        f.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
+        f.addAction(BluetoothAdapter.ACTION_SCAN_MODE_CHANGED);
+        f.addAction(BluetoothAdapter.ACTION_LOCAL_NAME_CHANGED);
         if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(radio, f, Context.RECEIVER_EXPORTED); else ctx.registerReceiver(radio, f);
     }
 
@@ -139,7 +156,22 @@ final class BtKeyboard {
                 else if (s == BluetoothAdapter.STATE_OFF) { log("블루투스 꺼짐"); hid = null; binding = registered = false; host = target = null; if (ble != null) ble.stop(); fail("블루투스가 꺼져 있습니다 — 켜 주세요"); }
                 return;
             }
+            if (BluetoothAdapter.ACTION_SCAN_MODE_CHANGED.equals(i.getAction())) {
+                int m = i.getIntExtra(BluetoothAdapter.EXTRA_SCAN_MODE, -1);
+                if (ble != null) log("일반 블루투스 " + (m == BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE ? "검색됨 (PC 목록에 같은 이름이 하나 더 보일 수 있음)" : m == BluetoothAdapter.SCAN_MODE_CONNECTABLE ? "숨김" : "꺼짐"));
+                return;
+            }
+            if (BluetoothAdapter.ACTION_LOCAL_NAME_CHANGED.equals(i.getAction())) { log("이 기기 이름: " + i.getStringExtra(BluetoothAdapter.EXTRA_LOCAL_NAME)); if (ble != null) ble.renamed(); push(); return; }
             BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+            if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(i.getAction()) || BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(i.getAction())) {
+                if (ble == null || d == null) return;
+                boolean on = BluetoothDevice.ACTION_ACL_CONNECTED.equals(i.getAction());
+                int t = i.getIntExtra("android.bluetooth.device.extra.TRANSPORT", 0);          // BluetoothDevice.EXTRA_TRANSPORT (API 33)
+                log("신호 " + (on ? "붙음" : "떨어짐") + " [" + (t == BluetoothDevice.TRANSPORT_LE ? "BLE" : t == BluetoothDevice.TRANSPORT_BREDR ? "일반" : "?") + "] " + name(d));
+                if (on && t == BluetoothDevice.TRANSPORT_BREDR && pairing() && ble.host() == null)
+                    fail("PC 가 키보드가 아닌 일반 블루투스 항목으로 붙었습니다 — PC 목록을 닫았다 다시 열고 '" + BLE_NAME + "' 를 고르세요");
+                return;
+            }
             if (BluetoothDevice.ACTION_PAIRING_REQUEST.equals(i.getAction())) { log("페어링 물음: " + name(d)); pairingWindow(45000);
                 ui.postDelayed(() -> { Listener l = listener; if (bonding && l != null && l.focused()) fail("화면 맨 위에서 아래로 쓸어내려 '페어링 요청' 알림을 누르세요"); }, 3000);
                 return;
@@ -149,7 +181,9 @@ final class BtKeyboard {
             bonding = s == BluetoothDevice.BOND_BONDING;
             if (s == BluetoothDevice.BOND_BONDING) { log("페어링 중: " + name(d)); pairingWindow(45000); return; }
             pairingWindow(500);
-            log("페어링 " + (s == BluetoothDevice.BOND_BONDED ? "됨" : "풀림") + ": " + name(d) + " (키보드 등록 " + (ready() ? "됨" : "안 됨") + ")");
+            int r = i.getIntExtra("android.bluetooth.device.extra.REASON", 0);                  // hidden extra: why the pairing ended
+            if (s != BluetoothDevice.BOND_BONDED && r != 0 && r != 9) fail("페어링이 안 됐습니다 — " + unbond(r));
+            log("페어링 " + (s == BluetoothDevice.BOND_BONDED ? "됨" : "풀림 " + r + " " + unbond(r)) + ": " + name(d) + " (키보드 등록 " + (ready() ? "됨" : "안 됨") + ")");
             if (s == BluetoothDevice.BOND_BONDED && isPc(d) && ble == null) {
                 // The PC normally opens the keyboard connection itself right after pairing; ask only if it did not
                 ui.postDelayed(() -> { if (connectedHost() == null && target == null) connect(d.getAddress()); }, AFTER_BOND_MS);
@@ -382,7 +416,7 @@ final class BtKeyboard {
         Log.i(TAG, "kbd: " + s);
         String line = new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new Date()) + " " + s;
         synchronized (trace) {
-            trace.add(line); while (trace.size() > 40) trace.poll();
+            trace.add(line); while (trace.size() > 60) trace.poll();
             if ((ctx.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return;   // file is for the emulator test
             try (FileWriter w = new FileWriter(new File(ctx.getFilesDir(), "kbd_trace.txt"), true)) { w.write(line + "\n"); } catch (Exception ignored) { }
         }
