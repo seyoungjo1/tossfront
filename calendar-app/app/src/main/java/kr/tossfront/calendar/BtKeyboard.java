@@ -46,7 +46,7 @@ import java.util.concurrent.Executors;
  */
 @SuppressLint("MissingPermission")
 final class BtKeyboard {
-    interface Listener { void state(String json); void pairingDone(); }
+    interface Listener { void state(String json); void pairingDone(); boolean focused(); }
 
     private static final String TAG = "TFCal";
     private static final int PROXY_MS = 4000, CONNECT_MS = 12000, AFTER_BOND_MS = 2500;
@@ -101,6 +101,25 @@ final class BtKeyboard {
         ui.removeCallbacks(pairingOver); ui.postDelayed(pairingOver, ms);
     }
 
+    private volatile boolean bonding;
+    /**
+     * Android shows "pair with this PC?" as a window only if this device was searching for others within the last minute;
+     * otherwise it is a notification, invisible behind the full-screen board. So search briefly while a new PC is awaited.
+     */
+    void askInWindow() {
+        ui.removeCallbacks(search);
+        search.run();
+    }
+    private final Runnable search = new Runnable() {
+        @Override public void run() {
+            if (ble == null || !pairing() || bonding || ble.host() != null || adapter == null || !adapter.isEnabled()) return;
+            if (Build.VERSION.SDK_INT >= 31 && ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) { log("검색 권한 없음: 페어링 물음이 알림으로 올 수 있음"); return; }
+            try { log("페어링 창 준비 → " + adapter.startDiscovery()); } catch (RuntimeException e) { log("검색 오류: " + e); return; }
+            ui.postDelayed(() -> { try { adapter.cancelDiscovery(); } catch (RuntimeException ignored) { } }, 1500);
+            ui.postDelayed(this, 45000);
+        }
+    };
+
     private BtKeyboard(Context c) {
         ctx = c.getApplicationContext();
         prefs = ctx.getSharedPreferences("kbd", Context.MODE_PRIVATE);
@@ -121,9 +140,13 @@ final class BtKeyboard {
                 return;
             }
             BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
-            if (BluetoothDevice.ACTION_PAIRING_REQUEST.equals(i.getAction())) { log("페어링 물음: " + name(d)); pairingWindow(45000); return; }
+            if (BluetoothDevice.ACTION_PAIRING_REQUEST.equals(i.getAction())) { log("페어링 물음: " + name(d)); pairingWindow(45000);
+                ui.postDelayed(() -> { Listener l = listener; if (bonding && l != null && l.focused()) fail("화면 맨 위에서 아래로 쓸어내려 '페어링 요청' 알림을 누르세요"); }, 3000);
+                return;
+            }
             int s = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1);
             if (d == null) return;
+            bonding = s == BluetoothDevice.BOND_BONDING;
             if (s == BluetoothDevice.BOND_BONDING) { log("페어링 중: " + name(d)); pairingWindow(45000); return; }
             pairingWindow(500);
             log("페어링 " + (s == BluetoothDevice.BOND_BONDED ? "됨" : "풀림") + ": " + name(d) + " (키보드 등록 " + (ready() ? "됨" : "안 됨") + ")");

@@ -10,6 +10,7 @@ adb logcat -G 16M; rc=0
 for v in old new; do
   adb uninstall $PKG >/dev/null 2>&1; adb install "$v.apk" || exit 1
   adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
+  adb shell appops set $PKG REQUEST_INSTALL_PACKAGES allow      # 자동 업데이트 안내 창이 시험을 가리지 않게
   adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 25
   adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 12      # 첫 실행의 빈 화면 증상을 피한다
   python3 calendar-app/ci/pinch.py $v || rc=1

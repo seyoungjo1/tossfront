@@ -13,6 +13,7 @@ adb shell settings put global hide_error_dialogs 1      # 에뮬레이터 홈 �
 # 부팅 직후 구글 앱들이 한꺼번에 도는 동안은 재지 않는다: 부하가 가라앉을 때까지 (최대 2분)
 for i in $(seq 24); do l=$(adb shell cat /proc/loadavg | cut -d' ' -f1); [ "${l%.*}" -lt 4 ] && break; sleep 5; done; echo "부하 $l (${i}번째 확인)"
 adb install -r "$APK" || exit 1
+adb shell appops set kr.tossfront.calendar REQUEST_INSTALL_PACKAGES allow      # 자동 업데이트 안내 창이 시험을 가리지 않게
 adb logcat -G 16M || true                        # 에뮬레이터의 구글 앱들이 기록을 쏟아내 버퍼가 넘치지 않게
 adb logcat -c
 adb logcat -s TFCal:V > "$OUT/tfcal-stream.log" 2>/dev/null &   # 일정판 기록만 처음부터 따로 받아 둔다 (버퍼가 넘쳐도 안 잃게)

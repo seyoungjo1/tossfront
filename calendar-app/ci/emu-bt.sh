@@ -5,10 +5,12 @@ APK=$1; PC=${2:-bt_pc.py}; PKG=kr.tossfront.calendar
 # 시계를 낮 10시로 고정: 밤에 돌면 절전 화면이 일정판을 덮어 터치 시험이 막힌다
 adb root >/dev/null 2>&1; sleep 2; adb wait-for-device
 adb shell settings put global auto_time 0; adb shell "date $(date +%m%d)1000$(date +%Y).00"; adb shell date
+adb shell settings put global hide_error_dialogs 1
 adb logcat -G 16M; adb install -r "$APK"
 adb shell pm grant $PKG android.permission.BLUETOOTH_CONNECT
 adb shell pm grant $PKG android.permission.BLUETOOTH_ADVERTISE
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
+adb shell appops set $PKG REQUEST_INSTALL_PACKAGES allow      # 자동 업데이트 안내 창이 시험을 가리지 않게
 if [ "$PC" = ble_pc.py ]; then      # 실제 기기(GSI)처럼 HID 장치 기능을 끈다
   adb shell cmd bluetooth_manager disable; sleep 4
   adb shell setprop bluetooth.profile.hid.device.enabled false; adb shell "pkill -f com.google.android.bluetooth; pkill -f com.android.bluetooth"; sleep 3

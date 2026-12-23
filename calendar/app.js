@@ -1224,7 +1224,7 @@
   poll(); weather(true); wake(); syncLock();
   /* 앱(APK)인데 기본 홈으로 지정돼 있지 않으면 한 번 묻는다 — 지정하면 동그라미(홈) 단추를 눌러도 일정판으로 돌아오고, 켜면 바로 뜬다 */
   setTimeout(function () {   // 자동 업데이트: 처음 한 번 허용을 묻는다
-    if (!APP || !APP.updateState || updState().allowed || isLocked() || !$('sheet').hidden || !$('sleep').hidden || localStorage.getItem('tfcal.updAsk')) return;
+    if (!APP || !APP.updateState || updState().allowed || isLocked() || !$('sheet').hidden || !$('sleep').hidden || !$('kbd').hidden || localStorage.getItem('tfcal.updAsk')) return;
     localStorage.setItem('tfcal.updAsk', '1');
     openSheet('<div class="pin"><h2>자동 업데이트를 켤까요?</h2><div class="sub">새 버전이 나오면 일정판이 알아서 설치하고 다시 뜹니다.<br>다음 창에서 <b>이 출처 허용</b>을 한 번만 켜 주세요.</div>' +
       '<div class="form"><div class="btns"><button id="uLater">나중에</button><button class="primary" id="uSet">허용하러 가기</button></div></div></div>');

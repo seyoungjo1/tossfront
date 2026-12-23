@@ -239,7 +239,7 @@ public class MainActivity extends Activity {
     private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable barWatch = new Runnable() {
         @Override public void run() {
-            if ((lockedState || kiosk) && barsShowing()) hideBars();        // 잠김 · 전용 화면: 0.25초 간격으로 보므로 0.3초 안에 숨김. 풀려 있으면 그대로 둔다
+            if ((lockedState || kiosk) && !BtKeyboard.pairing() && barsShowing()) hideBars();        // 잠김 · 전용 화면: 0.25초 간격으로 보므로 0.3초 안에 숨김. 풀려 있으면 그대로 둔다
             ui.postDelayed(this, 250);
         }
     };
@@ -299,6 +299,7 @@ public class MainActivity extends Activity {
             @Override public void state(String json) {
                 runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.TFCal && TFCal.onKbd && TFCal.onKbd(" + JSONObject.quote(json) + ")", null); });
             }
+            @Override public boolean focused() { return hasWindowFocus(); }
             @Override public void pairingDone() { runOnUiThread(() -> { if (!resumed || !topResumed) covered("pairing done"); }); }
         });
         return kbd;
@@ -523,7 +524,7 @@ public class MainActivity extends Activity {
         public void kbdStart() {
             runOnUiThread(() -> {
                 if (Build.VERSION.SDK_INT >= 31) {
-                    String[] need = {android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_ADVERTISE};
+                    String[] need = {android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_ADVERTISE, android.Manifest.permission.BLUETOOTH_SCAN};
                     for (String n : need) {
                         if (checkSelfPermission(n) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                             dismissing = true;                      // 권한 창이 떠도 다시 끌어오지 않게
@@ -543,7 +544,7 @@ public class MainActivity extends Activity {
         public void kbdDiscoverable() {
             runOnUiThread(() -> {
                 kbd().pairingWindow(125000);
-                if (kbd().isBle()) { kbd().register(); return; }     // BLE: advertising is enough, no "visible to others" question
+                if (kbd().isBle()) { kbd().register(); kbd().askInWindow(); return; }     // BLE: advertising is enough, no "visible to others" question
                 start(new Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
                         .putExtra(android.bluetooth.BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120));
             });
