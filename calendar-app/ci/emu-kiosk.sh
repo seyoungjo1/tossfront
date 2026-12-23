@@ -13,6 +13,14 @@ echo "== 블루투스 권한 부여: $(adb shell pm grant $PKG android.permissio
 adb shell am force-stop $PKG
 adb shell am start -W -n $PKG/.MainActivity >/dev/null
 sleep 15                                   # 화면 준비 + 잠금 화면 서비스 시작
+# 시작 조건: 입력을 받는 창이 일정판이어야 한다 (에뮬레이터가 버튼 줄을 바꾸며 런처를 다시 띄워, 런처가 포커스를 쥔 채 남을 때가 있다)
+focus() { adb shell dumpsys window | grep -m1 mCurrentFocus | tr -d "\r"; }
+for i in 1 2 3; do
+  focus | grep -q "$PKG" && break
+  echo "::warning::시작 때 포커스가 일정판이 아님 ($i): $(focus)"
+  adb shell am force-stop $PKG; sleep 2; adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 12
+done
+focus | grep -q "$PKG" || { echo "::error::일정판이 포커스를 받지 못했습니다: $(focus)"; exit 1; }
 read -r W H < <(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr x ' ')
 echo "화면 ${W}x${H}"
 top() { adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity"; }
