@@ -20,6 +20,11 @@ for i in 1 2 3; do
   echo "::warning::시작 때 포커스가 일정판이 아님 ($i): $(focus)"
   adb shell am force-stop $PKG; sleep 2; adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 12
 done
+focus | grep -q "$PKG" || {
+  echo "== 포커스 진단"; adb shell dumpsys window | tr -d "\r" | grep -E "mCurrentFocus|mFocusedApp|mFocusedWindow|mTopFullscreen|mDisplayFrozen|mTransitioning|mAnimatingRecents|isKeyguardShowing" | head -12
+  adb shell dumpsys window windows | tr -d "\r" | grep -E "Window #|mViewVisibility|isOnScreen|isVisible|mHasSurface|mDrawState" | head -40
+  adb shell dumpsys activity activities | tr -d "\r" | grep -E "^ *\* Task|Hist|state=|visibleRequested|mPausingActivity|Transition" | head -30
+  adb logcat -d | grep -E "WindowManagerShell|ShellTransitions|Transition.*(timeout|stuck|abort)|ANR in" | tail -12; }
 focus | grep -q "$PKG" || { echo "::error::일정판이 포커스를 받지 못했습니다: $(focus)"; exit 1; }
 read -r W H < <(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr x ' ')
 echo "화면 ${W}x${H}"
