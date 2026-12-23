@@ -32,6 +32,10 @@ public class LockService extends Service {
     /** Set by MainActivity (onStart/onStop). */
     static volatile boolean visible;
 
+    /** Remembers, across a killed process, whether the board belongs on screen (not when the user left it on purpose). */
+    static void setFront(Context c, boolean on) { c.getSharedPreferences("lock", MODE_PRIVATE).edit().putBoolean("front", on).apply(); }
+    private static boolean wasFront(Context c) { return c.getSharedPreferences("lock", MODE_PRIVATE).getBoolean("front", false); }
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable back = () -> show(true);
     private BroadcastReceiver screen;
@@ -122,6 +126,12 @@ public class LockService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null) handle(intent.getAction(), intent.getLongExtra("ms", 300_000));
+        else if (wasFront(this)) {
+            // Android restarted us after killing the process (e.g. together with Google Play services, whose font provider
+            // the WebView uses). The board was on screen then, so put it back
+            Log.i("TFCal", "process was killed while the board was on screen: bringing it back");
+            handler.postDelayed(() -> { if (!visible) show(true); }, 300);
+        }
         return START_STICKY;
     }
 

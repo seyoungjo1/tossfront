@@ -303,7 +303,7 @@ public class MainActivity extends Activity {
     /** Lock is off: the board is a dedicated always-on screen — leaving with ◀ ● ■ brings it straight back. */
     private volatile boolean kiosk;
 
-    @Override protected void onStart() { super.onStart(); LockService.visible = true; LockService.cancel(this); dismissing = false; }
+    @Override protected void onStart() { super.onStart(); LockService.visible = true; LockService.setFront(this, true); LockService.cancel(this); dismissing = false; }
 
     // 최근 앱(■) 화면에서는 일정판이 멈추지(onStop) 않고 미리보기로 남는다 → 가려지기만 해도 0.3초 뒤 아직 앞이 아니면 다시 앞으로
     private boolean resumed, topResumed = true;
@@ -334,7 +334,9 @@ public class MainActivity extends Activity {
     @Override protected void onStop() {
         LockService.visible = false;
         // 잠긴 채로, 또는 전용 화면(잠금 꺼짐)에서 ◀ ● ■ 로 빠져나가면 바로 다시 앞으로. 일정판이 직접 연 설정 · 런처는 예외(dismissing)
-        if ((lockedState || kiosk) && !dismissing && !BtKeyboard.pairing() && !isFinishing()) LockService.showSoon(this);
+        boolean stay = (lockedState || kiosk) && !dismissing && !isFinishing();
+        LockService.setFront(this, stay);
+        if (stay && !BtKeyboard.pairing()) LockService.showSoon(this);
         super.onStop();
     }
 

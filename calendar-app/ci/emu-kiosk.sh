@@ -72,6 +72,14 @@ for key in KEYCODE_HOME KEYCODE_APP_SWITCH; do
   echo "  ($key 뒤) $(adb logcat -d -s TFCal | grep -E 'covered|bringBack' | tail -n 3 | tr '\n' ' ' | cut -c1-300)"
   sleep 2
 done
+# ── 4) 안드로이드가 앱을 죽여도 (플레이 서비스가 다시 시작될 때 등) 일정판이 스스로 다시 뜨는지 ──
+pid=$(adb shell pidof $PKG | tr -d "\r"); adb shell kill -9 $pid; t0=$(date +%s%N); back=""
+for i in $(seq 100); do
+  np=$(adb shell pidof $PKG | tr -d "\r"); [ -n "$np" ] && [ "$np" != "$pid" ] && top | grep -q "$PKG" && { back=$(( ($(date +%s%N) - t0) / 1000000 )); break; }
+  sleep 0.2
+done
+if [ -n "$back" ]; then echo "::notice title=KILL::앱이 죽은 뒤 ${back}ms 만에 일정판이 다시 뜸"
+else echo "::error::앱이 죽은 뒤 20초 안에 일정판이 다시 뜨지 않았습니다"; fail=1; fi
 shot k4
 adb logcat -d -s TFCal | tail -n 20 > "$OUT/kiosk-tfcal.log"
 echo "== 다시 띄우기 기록"; grep -E "covered|bringBack" "$OUT/kiosk-tfcal.log" | tail -n 12 | cut -c1-160
