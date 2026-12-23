@@ -144,7 +144,7 @@ async def main():
             print('  받은 신호:', [g.hex() for g in got][:8], flush=True)
             return got[:]
         r = await press('desktop')
-        ok('버튼 → PC 가 Win+D 누름과 뗌을 받음', [x.hex() for x in r[:2]] == ['a1010800070000000000', 'a1010000000000000000'])
+        ok('버튼 → PC 가 Win+D 누름과 뗌을 받음', [x.hex() for x in r] == ['a1010800000000000000', 'a1010800070000000000', 'a1010000000000000000'])      # Win, Win+D, release
 
         print('== 3) PC 의 상태 요청에 응답', flush=True)
         host.get_report(1, 1, 0); await asyncio.sleep(2)
@@ -161,7 +161,7 @@ async def main():
         ok('버튼을 누르니 다시 연결됨', await until(up, 20))
         await asyncio.sleep(1)
         r = await press('desktop')
-        ok('다시 연결된 뒤 버튼이 PC 에 도착', len(r) >= 2)
+        ok('다시 연결된 뒤 버튼이 PC 에 도착', len(r) == 3)
     print('== 진단 기록\n' + trace(), flush=True)
 
 try:
