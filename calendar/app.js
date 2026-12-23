@@ -936,7 +936,17 @@
       (i.overlay ? '허용됨 ✓' : '<b style="color:#e17100">허용 필요</b> — 이게 있어야 일정판이 다시 맨 위에 뜹니다') +
       '<br>화면은 일정판이 떠 있는 동안 꺼지지 않습니다.</div>' +
       '<div class="btns"><button id="aOverlay">다른 앱 위 표시</button><button id="aSys">안드로이드 설정</button></div>' +
+      (APP.updateState ? '<label>자동 업데이트</label><div class="help" id="upText"></div><div class="btns"><button id="upAllow">자동 설치 허용</button><button id="upNow">지금 업데이트</button></div>' : '') +
       lanSection();
+  }
+  function updState() { try { return JSON.parse(APP.updateState()) || {}; } catch (e) { return {}; } }
+  function renderUpd() {
+    var el = $('upText'); if (!el) return;
+    var u = updState();
+    el.innerHTML = (u.allowed ? '자동 설치: 허용됨 ✓ — 새 버전이 나오면 일정판을 3분 이상 안 만질 때 알아서 설치하고 다시 뜹니다.'
+      : '<b style="color:#e17100">자동 설치: 허용 필요</b> — [자동 설치 허용] 을 누르고 <b>이 출처 허용</b>을 켜 주세요 (한 번만).') +
+      (u.status ? '<br>' + esc(u.status) : '') + (u.at ? '<br>마지막 확인 ' + esc(agoText(u.at)) : '');
+    $('upAllow').hidden = !!u.allowed;
   }
   function lanSection() {
     var l = lanInfo();
@@ -951,6 +961,11 @@
     if (!APP) return;
     $('aOverlay').addEventListener('click', function () { APP.openOverlaySettings(); });
     $('aSys').addEventListener('click', function () { APP.openSettings(); });
+    if ($('upNow')) {
+      $('upAllow').addEventListener('click', function () { APP.allowUpdates(); });
+      $('upNow').addEventListener('click', function () { if (!updState().allowed) { APP.allowUpdates(); return; } toast('새 버전을 확인합니다…'); APP.updateNow(); });
+      renderUpd();
+    }
   }
 
   /* ── 잠금 (사원증 · PIN) ──────────────────────────────────────────────────────────
@@ -1208,6 +1223,14 @@
   (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(function () { renderMonth(); });
   poll(); weather(true); wake(); syncLock();
   /* 앱(APK)인데 기본 홈으로 지정돼 있지 않으면 한 번 묻는다 — 지정하면 동그라미(홈) 단추를 눌러도 일정판으로 돌아오고, 켜면 바로 뜬다 */
+  setTimeout(function () {   // 자동 업데이트: 처음 한 번 허용을 묻는다
+    if (!APP || !APP.updateState || updState().allowed || isLocked() || !$('sheet').hidden || !$('sleep').hidden || localStorage.getItem('tfcal.updAsk')) return;
+    localStorage.setItem('tfcal.updAsk', '1');
+    openSheet('<div class="pin"><h2>자동 업데이트를 켤까요?</h2><div class="sub">새 버전이 나오면 일정판이 알아서 설치하고 다시 뜹니다.<br>다음 창에서 <b>이 출처 허용</b>을 한 번만 켜 주세요.</div>' +
+      '<div class="form"><div class="btns"><button id="uLater">나중에</button><button class="primary" id="uSet">허용하러 가기</button></div></div></div>');
+    $('uLater').addEventListener('click', closeSheet);
+    $('uSet').addEventListener('click', function () { closeSheet(); APP.allowUpdates(); });
+  }, 9000);
   setTimeout(function () {
     if (!APP || !APP.info) return;
     var i = appInfo(), last = +(localStorage.getItem('tfcal.overlayAsk') || 0);
@@ -1255,7 +1278,8 @@
     var st = APP ? KBD_ST : { why: '앱에서만 됩니다' }, el = $('kbdState');
     var on = st.connected, bad = !on && !st.connecting && st.why, pcs = st.paired || [];
     el.textContent = on ? '연결됨 · ' + (st.host || 'PC') : st.connecting ? st.connecting + ' 에 연결하는 중…' : bad ? st.why
-      : !st.registered ? '준비 중' : pcs.length ? '페어링만 됨 · 아래 PC 를 눌러 연결하세요' : '[새 PC 연결] 을 누르세요';
+      : !st.registered ? '준비 중' : st.ble && pcs.length ? 'PC 를 기다리는 중 · 켜져 있으면 스스로 붙습니다' : pcs.length ? '페어링만 됨 · 아래 PC 를 눌러 연결하세요'
+      : st.old ? '예전 페어링은 못 씁니다 · PC 와 이 기기에서 서로 지운 뒤 [새 PC 연결]' : '[새 PC 연결] 을 누르세요';
     el.className = on ? 'on' : bad ? 'bad' : '';
     var acts = '';
     if (APP && APP.kbdState) {
@@ -1345,6 +1369,7 @@
 
   var TRACE = [];
   window.TFCal = {
+    onUpdate: function () { renderUpd(); },
     onKbd: function (j) { try { KBD_ST = JSON.parse(j) || {}; } catch (e) { KBD_ST = {}; } if (!$('kbd').hidden) renderKbdState(); },
     kbdOpen: kbdOpen, kbdClose: kbdClose,
     onCardTrace: function (t) {
@@ -1355,7 +1380,7 @@
     onSpProbe: function (t) { if ($('spOut')) $('spOut').textContent = t; },
     reload: refresh, events: function () { return EVENTS; }, openEvent: openEvent, openDay: openDay, openSettings: openSettings,
     onCard: onCard,
-    resumed: function () { lastTouch = Date.now(); lockScreenOn = null; syncLock(); },   // 다른 앱에 있던 시간은 자동 잠금에 세지 않는다   // 돌아올 때마다 잠금 화면 서비스를 다시 맞춘다 (권한을 방금 켰을 수 있다)
+    resumed: function () { renderUpd(); lastTouch = Date.now(); lockScreenOn = null; syncLock(); },   // 다른 앱에 있던 시간은 자동 잠금에 세지 않는다   // 돌아올 때마다 잠금 화면 서비스를 다시 맞춘다 (권한을 방금 켰을 수 있다)
     relock: function () { if (lockOn()) { closeSheet(); relock(); } },
     lanPush: function (name) {
       if (S.url) return;                                   // 일정판 주소(Firebase)를 쓰는 중이면 랜으로 받은 것은 쓰지 않는다

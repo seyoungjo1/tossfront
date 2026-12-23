@@ -164,12 +164,18 @@ async def main():
         ok('다시 연결된 뒤 버튼이 PC 에 도착', len(r) == 3)
     print('== 진단 기록\n' + trace(), flush=True)
 
-try:
-    asyncio.run(asyncio.wait_for(main(), 420))
-except BaseException as e:
-    print('== 진단 기록\n' + trace(), flush=True)
-    print('화면:', ' | '.join(t for t, _, _ in nodes() if t)[:600], flush=True)
-    print(f'::error::시험 중단: {e!r}', flush=True)
-    raise
-print('모두 통과' if not fails else f'실패 {fails}')
-sys.exit(1 if fails else 0)
+
+def run_main(main, limit=420):
+    try:
+        asyncio.run(asyncio.wait_for(main(), limit))
+    except BaseException as e:
+        print('== 진단 기록\n' + trace(), flush=True)
+        print('화면:', ' | '.join(t for t, _, _ in nodes() if t)[:600], flush=True)
+        print(f'::error::시험 중단: {e!r}', flush=True)
+        raise
+    print('모두 통과' if not fails else f'실패 {fails}')
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == '__main__':
+    run_main(main)

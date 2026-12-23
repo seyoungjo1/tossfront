@@ -158,6 +158,11 @@ public class MainActivity extends Activity {
         startLan();
         nfc = NfcAdapter.getDefaultAdapter(this);
         buildWeb();
+        updater = Updater.get(this, new Updater.Listener() {
+            @Override public void changed(String json) { runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.TFCal && TFCal.onUpdate && TFCal.onUpdate(" + JSONObject.quote(json) + ")", null); }); }
+            @Override public void confirm(Intent i) { runOnUiThread(() -> start(i)); }
+        });
+        if (BtKeyboard.used(this) && kbd().permitted()) kbd().register();      // the PC used before can come back without opening the pad
         if (state != null) web.restoreState(state); else web.loadUrl(START);
     }
 
@@ -284,6 +289,9 @@ public class MainActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) hideBars(); else if (!topResumed) covered("lost focus"); }
     // ── 잠금 화면 ── 홈 앱이 아니다. 풀면 스스로 물러나고(dismiss), 화면이 꺼졌다 켜지거나 풀림 시간이 끝나면 LockService 가 다시 앞으로 띄운다
     private boolean dismissing;
+
+    private Updater updater;
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) { Updater.lastTouch = android.os.SystemClock.elapsedRealtime(); return super.dispatchTouchEvent(e); }
 
     private BtKeyboard kbd;
     private BtKeyboard kbd() {
@@ -492,6 +500,16 @@ public class MainActivity extends Activity {
             });
         }
 
+        // ── 자동 업데이트 ──
+        @JavascriptInterface
+        public String updateState() { return updater.state(); }
+        @JavascriptInterface
+        public void updateNow() { updater.now(); }
+        @JavascriptInterface
+        public void allowUpdates() {
+            runOnUiThread(() -> start(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))));
+        }
+
         // ── 블루투스 키보드 (PC 용) ──
         @JavascriptInterface
         public String kbdState() { return kbd().state(); }
@@ -525,6 +543,7 @@ public class MainActivity extends Activity {
         public void kbdDiscoverable() {
             runOnUiThread(() -> {
                 kbd().pairingWindow(125000);
+                if (kbd().isBle()) { kbd().register(); return; }     // BLE: advertising is enough, no "visible to others" question
                 start(new Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
                         .putExtra(android.bluetooth.BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120));
             });

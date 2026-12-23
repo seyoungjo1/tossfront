@@ -1,0 +1,123 @@
+"""A virtual PC that uses the board as a Bluetooth LE keyboard, on an Android whose HID Device profile is switched off
+(the state of the real device: the request returns true and nothing answers). Not Windows, not the real radio chip."""
+import asyncio, re, time
+from bumble import hci
+from bumble.core import UUID, AdvertisingData
+from bumble.device import Device, DeviceConfiguration, Peer
+from bumble.keys import MemoryKeyStore
+from bumble.pairing import PairingConfig, PairingDelegate
+from bumble.transport import open_transport
+import bt_pc as B
+from bt_pc import PKG, adb, ok, pad, run, shot, tap, trace, until
+
+HID = UUID.from_16_bits(0x1812)
+KEYS = ['0800000000000000', '0800070000000000', '0000000000000000']      # Win, Win+D, release
+
+
+def count(s): return trace().count(s)
+
+
+async def main():
+    async with await open_transport(B.netsim_spec()) as (src, sink):
+        pc = Device.from_config_with_hci(DeviceConfiguration(name='TEST-PC', address=hci.Address('F0:F1:F2:F3:F4:F5'), le_enabled=True, classic_enabled=False), src, sink)
+        pc.keystore = MemoryKeyStore()
+        # like Windows: secure pairing with a number to compare
+        pc.pairing_config_factory = lambda c: PairingConfig(sc=True, mitm=True, bonding=True, delegate=PairingDelegate(PairingDelegate.DISPLAY_OUTPUT_AND_YES_NO_INPUT))
+        await pc.power_on()
+
+        async def find(sec=25):
+            seen = asyncio.get_running_loop().create_future(); names = {}
+            def adv(a):
+                n = a.data.get(AdvertisingData.COMPLETE_LOCAL_NAME) or a.data.get(AdvertisingData.SHORTENED_LOCAL_NAME)
+                if n: names[str(a.address)] = n
+                ids = [x for t in (AdvertisingData.COMPLETE_LIST_OF_16_BIT_SERVICE_CLASS_UUIDS, AdvertisingData.INCOMPLETE_LIST_OF_16_BIT_SERVICE_CLASS_UUIDS) for x in (a.data.get(t) or [])]
+                if HID in ids and str(a.address) in names and not seen.done(): seen.set_result((a.address, names[str(a.address)]))
+            pc.on('advertisement', adv); await pc.start_scanning(filter_duplicates=False)
+            try: return await asyncio.wait_for(seen, sec)
+            except asyncio.TimeoutError: return None, None
+            finally: await pc.stop_scanning(); pc.remove_listener('advertisement', adv)
+
+        async def keyboard(c, got, subscribe):
+            p = Peer(c); await p.discover_services(); s = [x for x in p.services if x.uuid == HID]
+            if not s: return None
+            await s[0].discover_characteristics()
+            for ch in s[0].characteristics: await ch.discover_descriptors()
+            rep = [ch for ch in s[0].characteristics if ch.uuid == UUID.from_16_bits(0x2A4D)]
+            inp = [ch for ch in rep if ch.get_descriptor(UUID.from_16_bits(0x2902))][0]
+            if subscribe: return p, s[0], rep, inp
+            p.gatt_client.notification_subscribers.setdefault(inp.handle, set()).add(lambda v: got.append(bytes(v)))    # a bonded PC does not subscribe again
+            return p, s[0], rep, inp
+
+        async def press(got):
+            got.clear(); await run(pad, 'desktop'); await asyncio.sleep(2)
+            print('  받은 신호:', [g.hex() for g in got][:8], flush=True)
+            return [g.hex() for g in got]
+
+        print('== 1) HID 기능이 꺼진 안드로이드 → BLE 키보드로 전환', flush=True)
+        ok('실제 기기와 같은 증상(HID 응답 없음)이 재현됨', await until(lambda: 'HID 기능 응답 없음' in trace(), 25), trace().replace('\n', ' / '))
+        ok('BLE 키보드로 보이기 시작', await until(lambda: 'BLE 키보드로 보이는 중' in trace(), 15))
+        await run(pad, 'new'); await asyncio.sleep(2); await run(shot, 'ble-new')
+        ok('패드가 그대로 앞에 있음(검색 허용 창 없음)', PKG in adb('dumpsys window | grep -m1 mCurrentFocus'))
+        a, n = await find()
+        ok('PC 목록에 이름과 함께 키보드로 보임', a is not None, f'{n}')
+
+        print('== 2) PC 가 연결하고 페어링', flush=True)
+        c = await asyncio.wait_for(pc.connect(a), 30)
+
+        async def consent():
+            for i in range(40):
+                if await run(tap, r'^(pair|pair & connect|페어링|ok|확인)$', True): await run(shot, 'ble-ask'); return
+                await asyncio.sleep(0.5)
+            print('  수락 창을 찾지 못함: ' + ' | '.join(t for t, _, _ in B.nodes() if t)[:300], flush=True)
+        t = asyncio.create_task(consent())
+        await asyncio.wait_for(c.pair(), 60); t.cancel()
+        ok('페어링되고 암호화됨', c.is_encrypted)
+        got = []
+        _, s, rep, inp = await keyboard(c, got, True)
+        val = {}
+        for x in (0x2A4A, 0x2A4B, 0x2A4E):
+            val[x] = bytes(await [ch for ch in s.characteristics if ch.uuid == UUID.from_16_bits(x)][0].read_value())
+        ok('PC 가 키보드 정보를 읽음', val[0x2A4B][:4].hex() == '05010906' and len(val[0x2A4B]) > 40 and val[0x2A4E] == b'\x01', f'{len(val[0x2A4B])}바이트')
+        refs = sorted([bytes(await ch.get_descriptor(UUID.from_16_bits(0x2908)).read_value()).hex() for ch in rep])
+        ok('입력 · 출력 보고서 번호가 맞음', refs == ['0101', '0102'], str(refs))
+        await inp.subscribe(lambda v: got.append(bytes(v)))
+        ok('일정판이 연결됨으로 앎', await until(lambda: '키 받기를 켬' in trace(), 8))
+        ok('페어링 뒤 일정판이 다시 맨 앞', await until(lambda: PKG in adb('dumpsys activity activities | grep topResumedActivity'), 10))
+        await asyncio.sleep(1); await run(shot, 'ble-connected')
+        ok('버튼 → PC 가 Win+D 누름과 뗌을 받음', await press(got) == KEYS)
+        out = [ch for ch in rep if ch is not inp][0]
+        await out.write_value(b'\x02', with_response=True); ok('Caps Lock 표시등 쓰기를 받아 줌', True)
+
+        keys = (await pc.keystore.get_all())[0][1]
+        async def stored(_): return keys
+        pc.keystore.get = stored                                       # the board uses changing addresses; the PC knows it by its key
+
+        async def back(name, seen):
+            a, _ = await find(40)
+            if not ok(name + ': 다시 보임', a is not None): return None
+            c = await asyncio.wait_for(pc.connect(a), 30); await asyncio.wait_for(c.encrypt(), 20)
+            got.clear(); await keyboard(c, got, False)
+            ok(name + ': 일정판이 PC 를 알아봄', await until(lambda: count('(페어링됨)') > seen, 8))
+            await asyncio.sleep(1)
+            ok(name + ': 버튼이 PC 에 도착', await press(got) == KEYS)
+            return c
+
+        print('== 3) PC 가 꺼졌다 켜짐', flush=True)
+        seen = count('(페어링됨)'); await c.disconnect(); await asyncio.sleep(3)
+        c = await back('PC 재시작', seen)
+
+        print('== 4) 일정판 앱이 다시 시작됨 (업데이트 · 재부팅)', flush=True)
+        seen = count('(페어링됨)')
+        adb('am', 'force-stop', PKG); await asyncio.sleep(2)
+        try: await c.disconnect()
+        except Exception as e: print('  (이미 끊김)', repr(e))
+        ready = lambda: adb('run-as', PKG, 'cat', 'files/tfcal_marks.txt').count('TFCAL_READY')
+        r0 = ready(); adb('am', 'start', '-W', '-n', PKG + '/.MainActivity'); ok('앱 다시 뜸', await until(lambda: ready() > r0, 60)); await asyncio.sleep(5)
+        w, h = map(int, re.findall(r'(\d+)x(\d+)', adb('wm', 'size'))[-1])
+        adb('input', 'swipe', str(w // 5), str(h // 2), str(w * 4 // 5), str(h // 2), '200'); await asyncio.sleep(2)
+        await back('앱 재시작', seen)
+        await run(shot, 'ble-end')
+    print('== 진단 기록\n' + trace(), flush=True)
+
+
+B.run_main(main, 480)

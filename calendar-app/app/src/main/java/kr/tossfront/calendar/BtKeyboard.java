@@ -39,6 +39,7 @@ import java.util.concurrent.Executors;
  *
  * Being paired is not enough: the PC must also open the keyboard (HID) connection. So after registering, and after a PC
  * pairs, this class asks for that connection itself, and a button pressed without one asks again.
+ * Where Android has that profile switched off (no answer to the request), BleKeyboard takes over; this class stays in front of it.
  * There is one instance per process: the Bluetooth stack accepts a single registered keyboard app, and a second instance
  * (activity recreated) would be refused because of the first.
  * Every step is kept in a short trace, shown on the pad, because the outcome depends on the device and on the PC.
@@ -72,6 +73,24 @@ final class BtKeyboard {
     private volatile boolean binding, registered;
     private volatile BluetoothDevice host, target;                            // connected PC, PC being connected
     private volatile String why = "";
+    private volatile BleKeyboard ble;                                         // set = this device uses the BLE keyboard
+
+    /** A PC has used this keyboard before: worth getting ready as soon as the app starts. */
+    static boolean used(Context c) { return c.getSharedPreferences("kbd", Context.MODE_PRIVATE).contains("host"); }
+
+    private void useBle() {
+        prefs.edit().putString("noHid", Build.FINGERPRINT).apply();           // this Android build has no HID Device: skip the wait next time
+        if (ble == null) {
+            log("BLE 키보드로 전환");
+            ble = new BleKeyboard(ctx, ctx.getSystemService(BluetoothManager.class), prefs, new BleKeyboard.Owner() {
+                @Override public void log(String s) { BtKeyboard.this.log(s); }
+                @Override public void changed() { if (ble.host() != null || ble.ready()) why = ""; if (ble.host() != null) target = null; push(); }
+                @Override public void fail(String w) { BtKeyboard.this.fail(w); }
+                @Override public String name(BluetoothDevice d) { return BtKeyboard.name(d); }
+            });
+        }
+        why = ""; ble.start();
+    }
 
     // Android asks "pair with this PC?" in a window of its own. While that may be on screen the board must not jump back in front of it
     private static volatile long pairingUntil;
@@ -98,7 +117,7 @@ final class BtKeyboard {
             if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(i.getAction())) {
                 int s = i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1);
                 if (s == BluetoothAdapter.STATE_ON) { log("블루투스 켜짐"); register(); }
-                else if (s == BluetoothAdapter.STATE_OFF) { log("블루투스 꺼짐"); hid = null; binding = registered = false; host = target = null; fail("블루투스가 꺼져 있습니다 — 켜 주세요"); }
+                else if (s == BluetoothAdapter.STATE_OFF) { log("블루투스 꺼짐"); hid = null; binding = registered = false; host = target = null; if (ble != null) ble.stop(); fail("블루투스가 꺼져 있습니다 — 켜 주세요"); }
                 return;
             }
             BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
@@ -107,8 +126,8 @@ final class BtKeyboard {
             if (d == null) return;
             if (s == BluetoothDevice.BOND_BONDING) { log("페어링 중: " + name(d)); pairingWindow(45000); return; }
             pairingWindow(500);
-            log("페어링 " + (s == BluetoothDevice.BOND_BONDED ? "됨" : "풀림") + ": " + name(d) + " (키보드 등록 " + (registered ? "됨" : "안 됨") + ")");
-            if (s == BluetoothDevice.BOND_BONDED && isPc(d)) {
+            log("페어링 " + (s == BluetoothDevice.BOND_BONDED ? "됨" : "풀림") + ": " + name(d) + " (키보드 등록 " + (ready() ? "됨" : "안 됨") + ")");
+            if (s == BluetoothDevice.BOND_BONDED && isPc(d) && ble == null) {
                 // The PC normally opens the keyboard connection itself right after pairing; ask only if it did not
                 ui.postDelayed(() -> { if (connectedHost() == null && target == null) connect(d.getAddress()); }, AFTER_BOND_MS);
             }
@@ -127,6 +146,7 @@ final class BtKeyboard {
         if (adapter == null) { fail("이 기기에 블루투스가 없습니다"); return; }
         if (!permitted()) { fail("블루투스 권한이 없습니다 — 앱 정보에서 '근처 기기' 를 허용하세요"); return; }
         if (!adapter.isEnabled()) { fail("블루투스가 꺼져 있습니다 — 켜 주세요"); return; }
+        if (ble != null || Build.FINGERPRINT.equals(prefs.getString("noHid", ""))) { useBle(); return; }
         if (hid != null) { if (!registered) doRegister(); else { push(); autoConnect(); } return; }
         if (binding) return;
         binding = true;
@@ -145,11 +165,11 @@ final class BtKeyboard {
             }, BluetoothProfile.HID_DEVICE);
         } catch (RuntimeException e) { ok = false; log("HID 기능 오류: " + e); }
         log("HID 기능 요청 → " + ok);
-        if (!ok) { binding = false; fail("이 기기는 블루투스 키보드(HID 장치) 기능을 지원하지 않습니다"); return; }
+        if (!ok) { binding = false; useBle(); return; }
         ui.postDelayed(() -> {
             if (hid != null || !binding) return;
-            binding = false;                                       // a later register() may try again
-            log("HID 기능 응답 없음"); fail("이 기기의 블루투스가 키보드(HID 장치) 기능에 응답하지 않습니다");
+            binding = false;
+            log("HID 기능 응답 없음 (이 안드로이드에서 꺼져 있음)"); useBle();
         }, PROXY_MS);
     }
 
@@ -218,6 +238,14 @@ final class BtKeyboard {
 
     /** Opens the keyboard connection to a paired PC; registers first when that was lost (then autoConnect follows). */
     void connect(String address) {
+        if (ble != null) {                                          // over BLE the PC opens the connection: be visible and wait
+            BluetoothDevice d = adapter.getRemoteDevice(address);
+            if (ble.host() != null) { push(); return; }
+            if (!ble.knows(d)) { fail("예전 방식으로 페어링된 PC 입니다" + REPAIR); return; }
+            target = d; why = ""; log(name(d) + " 이(가) 다시 붙기를 기다림"); ble.start(); push();
+            ui.postDelayed(() -> { if (d.equals(target)) { target = null; if (ble.host() == null) fail(name(d) + " 이(가) 붙지 않습니다 — PC 의 블루투스를 껐다 켜 보세요"); } }, CONNECT_MS);
+            return;
+        }
         if (hid == null || !registered) { prefs.edit().putString("host", address).apply(); register(); return; }
         try {
             BluetoothDevice d = adapter.getRemoteDevice(address);
@@ -243,18 +271,18 @@ final class BtKeyboard {
         if (d == null) {
             log("버튼 눌림: 연결된 PC 없음");
             if (target != null) return name(target) + " 에 연결하는 중입니다 — 연결되면 다시 눌러 주세요";
-            if (!registered) { ui.post(this::register); return "키보드를 다시 준비하는 중입니다 — 잠시 뒤 눌러 주세요"; }
+            if (!ready()) { ui.post(this::register); return "키보드를 다시 준비하는 중입니다 — 잠시 뒤 눌러 주세요"; }
             BluetoothDevice pc = usualPc();
             if (pc != null) { ui.post(() -> connect(pc.getAddress())); return name(pc) + " 에 연결합니다 — 연결되면 다시 눌러 주세요"; }
             return pairedPcs().isEmpty() ? "페어링된 PC 가 없습니다 — [새 PC 연결] 을 누르세요" : "위에서 연결할 PC 를 고르세요";
         }
         sender.execute(() -> {
-            BluetoothHidDevice h = hid;
+            BluetoothHidDevice h = hid; BleKeyboard b = ble;
             int bad = 0, n = 0;
             try {
                 for (KeySeq.Step s : steps) {
                     if (s.report == null) { Thread.sleep(s.waitMs); continue; }
-                    n++; if (h == null || !h.sendReport(d, 1, s.report)) bad++;
+                    n++; if (b != null ? !b.send(s.report) : h == null || !h.sendReport(d, 1, s.report)) bad++;
                     Thread.sleep(12);                         // the PC must see press and release as separate reports
                 }
             } catch (Exception e) { log("키 보내기 오류: " + e); }
@@ -264,7 +292,12 @@ final class BtKeyboard {
         return "";
     }
 
+    boolean isBle() { return ble != null; }
+    private boolean ready() { BleKeyboard b = ble; return b != null ? b.ready() : registered; }
+
     private BluetoothDevice connectedHost() {
+        BleKeyboard b = ble;
+        if (b != null) return b.host();
         BluetoothHidDevice h = hid;
         if (h == null || !registered) return null;
         try {
@@ -282,7 +315,7 @@ final class BtKeyboard {
 
     private List<BluetoothDevice> pairedPcs() {
         List<BluetoothDevice> out = new ArrayList<>();
-        try { if (adapter != null) for (BluetoothDevice d : adapter.getBondedDevices()) if (isPc(d)) out.add(d); } catch (RuntimeException ignored) { }
+        try { if (adapter != null) for (BluetoothDevice d : adapter.getBondedDevices()) if (ble != null ? ble.knows(d) : isPc(d)) out.add(d); } catch (RuntimeException ignored) { }
         return out;
     }
 
@@ -293,7 +326,11 @@ final class BtKeyboard {
             BluetoothDevice h = connectedHost(), t = target;
             o.put("supported", Build.VERSION.SDK_INT >= 28 && adapter != null);
             o.put("enabled", adapter != null && adapter.isEnabled());
-            o.put("registered", registered);
+            o.put("registered", ready());
+            o.put("ble", ble != null);
+            int old = 0;                                           // paired the classic way: of no use to the BLE keyboard
+            if (ble != null) for (BluetoothDevice d : adapter.getBondedDevices()) if (isPc(d) && !ble.knows(d)) old++;
+            o.put("old", old);
             o.put("connected", h != null);
             o.put("connecting", h == null && t != null ? name(t) : "");
             o.put("host", h == null ? "" : name(h));

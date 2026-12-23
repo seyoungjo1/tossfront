@@ -1,0 +1,39 @@
+# HID 기능이 꺼진 안드로이드에서 BLE 키보드가 가상 PC 로 키를 보내는지, 앱이 스스로 새 버전으로 바뀌는지 본다
+name: ble-update
+on:
+  push:
+    paths: ["calendar-app/app/**", "calendar-app/ci/ble_pc.py", "calendar-app/ci/bt_pc.py", "calendar-app/ci/emu-bt.sh", "calendar-app/ci/emu-update.sh", ".github/workflows/ble-update.yml"]
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: ble, api: 35, script: bash calendar-app/ci/emu-bt.sh v0.apk ble_pc.py }
+          - { what: ble, api: 34, script: bash calendar-app/ci/emu-bt.sh v0.apk ble_pc.py }
+          - { what: update, api: 35, script: bash calendar-app/ci/emu-update.sh v0.apk v1.apk }
+    name: ${{ matrix.what }}-${{ matrix.api }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q bumble==0.0.236 grpcio protobuf pillow
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+      - run: |
+          for v in 0 1; do (cd calendar-app && gradle --no-daemon -q assembleDebug -PappVersion=1.0.$v) && cp calendar-app/app/build/outputs/apk/debug/app-debug.apk v$v.apk; done
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -skin 800x1280
+          script: ${{ matrix.script }}
