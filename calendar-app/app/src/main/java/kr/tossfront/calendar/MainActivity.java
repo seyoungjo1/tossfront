@@ -168,6 +168,7 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setTextZoom(100);                                  // 기기 글자 크기 설정에 화면이 흐트러지지 않게
+        s.setSupportZoom(false); s.setBuiltInZoomControls(false); s.setDisplayZoomControls(false);   // 확대 없음
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
@@ -180,7 +181,7 @@ public class MainActivity extends Activity {
             public boolean onConsoleMessage(ConsoleMessage m) {
                 Log.i(TAG, "console " + m.messageLevel() + " " + m.message() + " @" + m.sourceId() + ":" + m.lineNumber());
                 String t = m.message();
-                if (t != null && (t.startsWith("TFCAL_READY") || t.startsWith("TFCAL_KBD") || m.messageLevel() == ConsoleMessage.MessageLevel.ERROR)) {
+                if (t != null && (t.startsWith("TFCAL_READY") || t.startsWith("TFCAL_KBD") || t.startsWith("TFCAL_ZOOM") || m.messageLevel() == ConsoleMessage.MessageLevel.ERROR)) {
                     // 시험이 기록 버퍼(에뮬레이터 소음으로 넘침)에 기대지 않고 확인할 수 있게 앱 안 파일에도 남긴다
                     try (java.io.FileWriter w = new java.io.FileWriter(new java.io.File(getFilesDir(), "tfcal_marks.txt"), true)) { w.write(t + "\n"); } catch (Exception ignored) { }
                 }
@@ -492,6 +493,10 @@ public class MainActivity extends Activity {
         // ── 블루투스 키보드 (PC 용) ──
         @JavascriptInterface
         public String kbdState() { return kbd().state(); }
+
+        /** The page found itself zoomed in: back to 100 %. */
+        @JavascriptInterface
+        public void resetZoom() { runOnUiThread(() -> { if (web != null) for (int i = 0; i < 12 && web.zoomOut(); i++) { } }); }
 
         /** Asks for the Bluetooth permissions if needed, then registers the keyboard. */
         @JavascriptInterface

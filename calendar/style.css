@@ -444,4 +444,4 @@ body.unlocked .ft-btn.lock { color: #03b26c; }
 .kbd-hint { text-align: center; color: var(--t4); font-size: 14px; font-weight: 600; }
 
 /* 가로로 밀기(키보드 패드)는 앱이 처리한다: 브라우저가 가로 손가락 움직임을 가져가 pointercancel 을 보내지 않게. 세로 스크롤은 그대로 */
-html, body { touch-action: pan-y; }
+html, body, body * { touch-action: pan-y; }   /* 두 손가락 확대 · 두 번 눌러 확대도 함께 막힌다 */

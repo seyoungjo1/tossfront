@@ -1301,6 +1301,19 @@
     var el = $('kbd'); if (el.hidden) return;
     el.className = 'kbd kbd-out'; setTimeout(function () { el.hidden = true; el.className = 'kbd'; }, 200);
   }
+  (function () {   // 화면 확대 막기: 벽걸이 화면이라 확대가 필요 없고, 한 번 커지면 되돌리기 어렵다
+    function stop(e) { if (e.cancelable) e.preventDefault(); }
+    ['touchstart', 'touchmove'].forEach(function (t) { document.addEventListener(t, function (e) { if (e.touches.length > 1) stop(e); }, { capture: true, passive: false }); });
+    ['gesturestart', 'gesturechange', 'dblclick'].forEach(function (t) { document.addEventListener(t, stop, { capture: true, passive: false }); });
+    document.addEventListener('wheel', function (e) { if (e.ctrlKey) stop(e); }, { capture: true, passive: false });
+    var vv = window.visualViewport, meta = document.querySelector('meta[name=viewport]'), base = meta && meta.content, busy = 0;
+    if (vv && meta) vv.addEventListener('resize', function () {      // 그래도 커졌으면 원래 크기로
+      if (vv.scale < 1.01 || busy) return;
+      busy = 1; console.log('TFCAL_ZOOM ' + vv.scale.toFixed(2));
+      meta.content = base + ', shrink-to-fit=no'; setTimeout(function () { meta.content = base; scrollTo(0, 0); busy = 0; }, 60);
+      if (APP && APP.resetZoom) APP.resetZoom();
+    });
+  })();
   (function () {   // 가로로 밀기: 오른쪽 → 키보드, 왼쪽 → 일정판
     var x0 = null, y0 = 0, t0 = 0, moved = false;
     window.addEventListener('pointerdown', function (e) {
