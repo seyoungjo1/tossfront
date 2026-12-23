@@ -1,0 +1,7 @@
+{
+ "version": "1.10.0",
+ "code": 1010000,
+ "sha256": "7da60bfe3b0965e22a1ee5b85d1d5f397c9a866f63593b0b65ed931f2181c224",
+ "file": "tossfront-calendar.apk",
+ "note": "자동 업데이트(새 버전을 스스로 설치) · 블루투스 키보드 기능이 꺼진 기기에서도 PC 키보드로 동작(BLE)"
+}
