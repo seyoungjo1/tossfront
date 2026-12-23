@@ -9,6 +9,9 @@ adb shell 'setprop persist.sys.timezone Asia/Seoul' || true
 adb root >/dev/null 2>&1; sleep 2; adb wait-for-device
 adb shell settings put global auto_time 0; adb shell "date $(date +%m%d)1000$(date +%Y).00"; adb shell date
 adb shell settings put secure immersive_mode_confirmations confirmed    # "전체 화면" 안내 창이 일정판 앞을 막지 않게
+adb shell settings put global hide_error_dialogs 1      # 에뮬레이터 홈 화면 앱의 "응답 없음" 창이 앞을 막지 않게
+# 부팅 직후 구글 앱들이 한꺼번에 도는 동안은 재지 않는다: 부하가 가라앉을 때까지 (최대 2분)
+for i in $(seq 24); do l=$(adb shell cat /proc/loadavg | cut -d' ' -f1); [ "${l%.*}" -lt 4 ] && break; sleep 5; done; echo "부하 $l (${i}번째 확인)"
 adb install -r "$APK" || exit 1
 adb logcat -G 16M || true                        # 에뮬레이터의 구글 앱들이 기록을 쏟아내 버퍼가 넘치지 않게
 adb logcat -c
