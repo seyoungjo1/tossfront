@@ -6,7 +6,7 @@ adb root >/dev/null; sleep 2; adb wait-for-device
 adb shell settings put global auto_time 0; adb shell "date $(date +%m%d)1000$(date +%Y).00"
 adb shell settings put secure immersive_mode_confirmations confirmed
 echo "WebView: $(adb shell dumpsys webviewupdate | grep -m1 'Current WebView package')"
-rc=0
+adb logcat -G 16M; rc=0
 for v in old new; do
   adb uninstall $PKG >/dev/null 2>&1; adb install "$v.apk" || exit 1
   adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow

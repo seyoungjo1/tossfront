@@ -26,10 +26,33 @@ def pinch(cy):
 def diff(a, b):      # share of clearly different pixels, clock area and bars left out
     box = (0, int(H*.30), W, int(H*.95)); d = ImageChops.difference(a.crop(box), b.crop(box)).convert('L').point(lambda v: 255 if v > 40 else 0)
     return ImageStat.Stat(d).mean[0] / 255 * 100
-sh('settings put system pointer_location 0')
+PKG = 'kr.tossfront.calendar'
+def front(): return PKG in sh("dumpsys activity activities | grep -m1 topResumedActivity") and PKG in sh('dumpsys window | grep -m1 mCurrentFocus')
+def died():
+    return sh(f"logcat -d -b events | grep -aE 'am_(kill|proc_died|crash|anr).*{PKG}' | tail -4; logcat -d -b crash | tail -25; logcat -d | grep -aE 'Killing [0-9]+:{PKG}|Force stopping {PKG}|Force removing.*{PKG}|OOM|lowmemorykiller.*{PKG}' | tail -6; dumpsys activity exit-info {PKG} | grep -aE 'reason=|description=|timestamp=' | head -4")
+def ready():
+    if front(): return True
+    print(f'::warning::{label}: 일정판이 앞에 없음. 이유:\n' + died()); sh(f'am start -W -n {PKG}/.MainActivity'); time.sleep(12)
+    return front()
+def tap(x, y): sh(f'input tap {int(x)} {int(y)}')
+def typing():
+    """Settings -> the first text field (keyboard comes up; Android may zoom to the field) -> close keyboard and sheet."""
+    tap(W*.913, H*.979); time.sleep(1.5); show(f'{label}-sheet', shot())
+    nodes = sh('uiautomator dump /sdcard/u.xml >/dev/null; cat /sdcard/u.xml'); boxes = [list(map(int, re.findall(r'\d+', m))) for m in re.findall(r'class="android.widget.EditText"[^>]*bounds="([^"]*)"', nodes)]
+    print('  입력칸', boxes[:4])
+    for b in boxes[:2] or [[0, int(H*.2), W, int(H*.24)]]:
+        tap((b[0]+b[2])/2, (b[1]+b[3])/2); time.sleep(2); print('  키보드', sh('dumpsys input_method | grep -m1 mInputShown').strip())
+        show(f'{label}-typing', shot())
+        if 'mInputShown=true' in sh('dumpsys input_method'): sh('input keyevent 4'); time.sleep(1)
+    show(f'{label}-afterkeys', shot())
+    sh('input keyevent 4'); time.sleep(1)
 bad = 0
-for name, act in (('pinch-list', lambda: pinch(H*.5)), ('pinch-month', lambda: pinch(H*.8)), ('doubletap', lambda: sh(f'input tap {W//2} {int(H*.33)} & sleep 0.08; input tap {W//2} {int(H*.33)}'))):
-    a = shot(); act(); time.sleep(1.5); b = shot(); p = diff(a, b); bad += p > 8
-    print(f'::notice title={label}::{name}: 화면 달라짐 {p:.1f}% {"← 확대됨(또는 화면이 바뀜)" if p > 8 else "그대로"}'); show(f'{label}-{name}', b)
-m = sh('run-as kr.tossfront.calendar cat files/tfcal_marks.txt'); print('== marks', re.findall('TFCAL_ZOOM.*', m))
+acts = [('pinch-list', lambda: pinch(H*.5)), ('pinch-month', lambda: pinch(H*.8)), ('pinch-top', lambda: pinch(H*.2)),
+        ('doubletap', lambda: sh(f'input tap {W//2} {int(H*.33)} & sleep 0.08; input tap {W//2} {int(H*.33)}')), ('typing', typing)]
+for name, act in acts:
+    if not ready(): print(f'::error::{label}: 일정판을 앞에 두지 못했습니다'); bad += 1; continue
+    a = shot(); act(); time.sleep(1.5); b = shot(); p = diff(a, b); f = front(); bad += p > 8 or not f
+    print(f'::notice title={label}::{label} {name}: 화면 달라짐 {p:.1f}%, 일정판이 앞={f}'); show(f'{label}-{name}', b)
+    if not f: print('  이유:', died())
+m = sh(f'run-as {PKG} cat files/tfcal_marks.txt'); print('== marks', re.findall('TFCAL_ZOOM.*', m))
 sys.exit(1 if bad and label == 'new' else 0)
