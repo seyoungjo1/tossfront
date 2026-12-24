@@ -1,7 +1,7 @@
 {
- "version": "1.10.1",
- "code": 1010001,
- "sha256": "c08ce0bf069427cc2c807724fae8e780357c5d47f65f523152ace7851e784e78",
+ "version": "1.10.2",
+ "code": 1010002,
+ "sha256": "4c9770f460949ff5407954c5f48cd49cb2ad541302a6fadcfc2a538e8b470b3b",
  "file": "tossfront-calendar.apk",
- "note": "PC 목록에 Toss Keyboard 라는 이름으로 보임 · 블루투스 연결이 안 되면 이유를 패드에 표시"
+ "note": "키보드 연결 과정과 실패 이유를 패드에 바로 표시 · 진단 기록이 멈춰 있던 버그 고침"
 }
