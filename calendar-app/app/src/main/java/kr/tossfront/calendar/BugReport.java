@@ -12,15 +12,18 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /** Picks out of an Android bug report (zip) what tells why the Bluetooth process died. */
 final class BugReport {
-    private static final Pattern BT_TAG = Pattern.compile("\\s[VDIWEF]\\s+(bluetooth|bt_|Bluetooth|BtGatt|droid\\.bluetooth|vendor\\.|hwservicemanager|android\\.hardware\\.bluetooth).*", Pattern.DOTALL);
-    private static final Pattern END = Pattern.compile("\\sF\\s+(bluetooth|bt_\\S*|libc)\\s*:.*|.*(Timed out waiting for|Done waiting for debug|UNEXPECTED command|Root Inflammation).*");
-    private static final Pattern CHIP = Pattern.compile("(?i).*(\\[(ro\\.vendor\\.|persist\\.|vendor\\.|ro\\.)?(bluetooth|bt)[^\\]]*\\]: \\[|manufacturer_name|lmp_version|hci_version|max_advt_instances|le_supported_features|version_supported|total_num_of_advt).*");
+    // The text is some 100 MB: plain searches on every line, a pattern only on the few that remain
+    private static final Pattern TAG = Pattern.compile("^\\d\\d-\\d\\d [0-9:.]+ +(?:\\S+ +)?\\d+ +\\d+ ([VDIWEF]) ([^:]{1,60}):");
+    private static final String[] FATAL = {"Timed out waiting for", "Done waiting for debug", "UNEXPECTED command", "Root Inflammation"},
+            CHIP = {"lmp_version", "hci_version", "max_advt_instances", "manufacturer_name", "version_supported", "total_num_of_advt"};
+    private static boolean has(String l, String[] any) { for (String a : any) if (l.contains(a)) return true; return false; }
 
     private BugReport() { }
 
@@ -42,13 +45,18 @@ final class BugReport {
                 ArrayDeque<String> ring = new ArrayDeque<>();
                 BufferedReader r = lines(z);
                 for (String l; (l = r.readLine()) != null; ) {
-                    if (l.length() > 1500) continue;
+                    if (l.length() > 1500 || l.length() < 8) continue;
                     if (build.isEmpty() && l.startsWith("Build: ")) build = l;
-                    if (chip.size() < 26 && CHIP.matcher(l).matches()) chip.add(cut(l.trim(), 110));
-                    boolean end = END.matcher(l).find();
-                    if (!end && !BT_TAG.matcher(l).find()) continue;
+                    if (chip.size() < 26 && (l.charAt(0) == '[' && l.contains("]: [") && (l.contains("bluetooth") || l.contains(".bt.")) || has(l, CHIP))) chip.add(cut(l.trim(), 110));
+                    if (l.charAt(2) != '-' || !l.contains("luetooth") && !l.contains(" bt_") && !l.contains("BtGatt") && !l.contains(" libc") && !has(l, FATAL)) continue;
+                    Matcher m = TAG.matcher(l);
+                    if (!m.find()) continue;
+                    String tag = m.group(2).trim();
+                    boolean fatal = m.group(1).equals("F") && !tag.equals("DEBUG");
+                    if (!fatal && !tag.toLowerCase(java.util.Locale.ROOT).contains("bluetooth") && !tag.startsWith("bt_") && !tag.startsWith("BtGatt")) continue;
+                    boolean end = fatal || has(l, FATAL);
                     ring.add(cut(l, 210)); while (ring.size() > 14) ring.poll();
-                    if (end && (l.contains("bluetooth") || l.contains("bt_") || l.contains("waiting") || l.contains("UNEXPECTED"))) { before.clear(); before.addAll(ring); }
+                    if (end) { before.clear(); before.addAll(ring); }
                 }
             }
         }
