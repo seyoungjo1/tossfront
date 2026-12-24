@@ -1,7 +1,7 @@
 {
- "version": "1.10.2",
- "code": 1010002,
- "sha256": "4c9770f460949ff5407954c5f48cd49cb2ad541302a6fadcfc2a538e8b470b3b",
+ "version": "1.10.3",
+ "code": 1010003,
+ "sha256": "4f5a9d5925ee6b636c9068071dc920d1dc3f41d18c6c05fa85aa2b9ffb06d2ab",
  "file": "tossfront-calendar.apk",
- "note": "키보드 연결 과정과 실패 이유를 패드에 바로 표시 · 진단 기록이 멈춰 있던 버그 고침"
+ "note": "PC 연결 중 블루투스가 다시 시작되던 원인(기기 검색) 제거 · 페어링 확인은 알림으로"
 }
