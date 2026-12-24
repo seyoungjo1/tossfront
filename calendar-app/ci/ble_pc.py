@@ -86,7 +86,8 @@ async def main():
 
         print('== 1) HID 기능이 꺼진 안드로이드 → BLE 키보드로 전환', flush=True)
         ok('실제 기기와 같은 증상(HID 응답 없음)이 재현됨', await until(lambda: 'HID 기능 응답 없음' in trace(), 25), trace().replace('\n', ' / '))
-        ok('BLE 키보드로 보이기 시작', await until(lambda: 'BLE 키보드로 보이는 중' in trace(), 15))
+        ok('BLE 키보드 준비', await until(lambda: 'BLE 키보드 서비스 준비됨' in trace(), 15)); await asyncio.sleep(3)
+        ok('누르기 전에는 BLE 신호를 내보내지 않음', '보이는 중' not in trace())
         await run(pad, 'new'); await asyncio.sleep(2); await run(shot, 'ble-new')
         foc = adb('dumpsys window | grep -m1 mCurrentFocus'); ok('패드가 그대로 앞에 있음(검색 허용 창 없음)', PKG in foc, foc.strip())
         ok('이름이 Toss Keyboard 로 바뀜', await until(lambda: '이 기기 이름: Toss Keyboard' in trace(), 8)); await asyncio.sleep(1)
@@ -192,6 +193,7 @@ async def main():
         ok('기록: 저절로 죽었다고 남음', await until(lambda: '블루투스가 저절로 죽음 (1번째)' in trace(), 20))
         ok('기록: 스스로 다시 시작했다고 남음', await until(lambda: '스스로 다시 시작' in trace(), 40))
         ok('다시 키보드로 보임', await until(lambda: count('보이는 중') > n0, 30))
+        ok('[죽은 이유 찾기] 단추가 나옴', await page("document.getElementById('kbdWhy') ? 'yes' : 'no'") == 'yes')
         ok('화면에도 나옴', await shows(STATE + " + ' / ' + " + LOG, '저절로', 8)); await run(shot, 'ble-died')
         await page(LOGBTN); await asyncio.sleep(1)
         await back('블루투스가 죽은 뒤', seen)

@@ -574,6 +574,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void openBluetoothSettings() { runOnUiThread(() -> start(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS))); }
 
+        /** Developer options: that is where Android makes a bug report. */
+        @JavascriptInterface
+        public void openDeveloperSettings() { runOnUiThread(() -> start(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))); }
+
         /** Stand card reader: "ok" when this app can use it, "none" otherwise. */
         @JavascriptInterface
         public String spState() { return SpReader.available(SP_PATH) ? "ok" : "none"; }

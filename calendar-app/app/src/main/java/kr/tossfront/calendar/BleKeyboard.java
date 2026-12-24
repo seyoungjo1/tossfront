@@ -42,7 +42,7 @@ import java.util.concurrent.TimeUnit;
  */
 @SuppressLint("MissingPermission")
 final class BleKeyboard {
-    interface Owner { void log(String s); void changed(); void fail(String why); String name(BluetoothDevice d); void link(boolean on, int status); }
+    interface Owner { void log(String s); void changed(); void fail(String why); String name(BluetoothDevice d); void link(boolean on, int status); boolean wanted(); }
 
     private static UUID u(int id) { return new UUID(((long) id << 32) | 0x1000L, 0x800000805F9B34FBL); }
     private static final UUID HID = u(0x1812), BATTERY = u(0x180F), INFO = u(0x180A);
@@ -69,7 +69,7 @@ final class BleKeyboard {
 
     BleKeyboard(Context c, BluetoothManager m, SharedPreferences p, Owner o) { ctx = c; manager = m; adapter = m.getAdapter(); prefs = p; owner = o; }
 
-    boolean ready() { return ready && visible; }
+    boolean ready() { return ready; }
     BluetoothDevice host() { return host; }
     /** Has this PC used the keyboard over BLE before? (An old classic pairing cannot be used for it.) */
     boolean knows(BluetoothDevice d) { return d != null && prefs.getStringSet("ble", new HashSet<>()).contains(d.getAddress()); }
@@ -196,7 +196,7 @@ final class BleKeyboard {
 
     // ── being visible to PCs ── only while none is connected
     void advertise() {
-        if (!ready || advertising || host != null) { owner.changed(); return; }
+        if (!ready || advertising || host != null || !owner.wanted()) { owner.changed(); return; }      // no PC wanted: send nothing
         BluetoothLeAdvertiser a = adapter.getBluetoothLeAdvertiser();
         if (a == null) { owner.log("BLE 알림(advertise) 미지원"); owner.fail("이 기기의 블루투스 칩이 BLE 키보드로 보이기를 지원하지 않습니다"); return; }
         String n = adapter.getName();
@@ -213,6 +213,9 @@ final class BleKeyboard {
 
     /** The device name changed: advertise again with the new one. */
     void renamed() { ui.post(() -> { if (advertising) { hide(); ui.postDelayed(this::advertise, 300); } }); }
+
+    /** Nobody is awaited any more. */
+    void rest() { ui.post(() -> { if (advertising && !owner.wanted()) { hide(); owner.log("BLE 신호 끔"); owner.changed(); } }); }
 
     private void hide() {
         if (!advertising) return;

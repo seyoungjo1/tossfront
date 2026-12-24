@@ -55,6 +55,17 @@
             </intent-filter>
         </receiver>
 
+        <!-- share sheet: a bug report → why Bluetooth died, on one screen -->
+        <activity android:name=".ReportActivity" android:exported="true" android:label="블루투스가 죽은 이유 보기" android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.android.bugreport" />
+                <data android:mimeType="application/zip" />
+            </intent-filter>
+        </activity>
+
         <receiver android:name=".Updater$Result" android:exported="false" />
 
         <receiver android:name=".BootReceiver" android:exported="true">

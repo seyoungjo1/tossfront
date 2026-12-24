@@ -1284,7 +1284,7 @@
     var acts = '';
     if (APP && APP.kbdState) {
       (st.paired || []).forEach(function (p) { acts += '<button class="pc" data-pc="' + esc(p.address) + '">' + esc(p.name) + ' 연결</button>'; });
-      acts += '<button id="kbdNew">새 PC 연결</button><button id="kbdBt">블루투스 설정</button><button id="kbdLogBtn">진단 기록</button>';
+      acts += '<button id="kbdNew">새 PC 연결</button><button id="kbdBt">블루투스 설정</button><button id="kbdLogBtn">진단 기록</button>' + (st.deaths && APP.openDeveloperSettings ? '<button id="kbdWhy">죽은 이유 찾기</button>' : '');
     }
     $('kbdActs').innerHTML = acts;
     [].forEach.call(document.querySelectorAll('#kbdActs [data-pc]'), function (b) { b.addEventListener('click', function () { APP.kbdConnect(b.dataset.pc); toast(b.textContent.replace(' 연결', '') + ' 에 연결하는 중…'); }); });
@@ -1294,6 +1294,10 @@
         : '2분 동안 PC 에서 보입니다 — PC 의 장치 추가 › Bluetooth 에서 "' + (KBD_ST.me || '이 기기 이름') + '" 를 고르세요');
     });
     if ($('kbdBt')) $('kbdBt').addEventListener('click', function () { APP.openBluetoothSettings(); });
+    if ($('kbdWhy')) $('kbdWhy').addEventListener('click', function () {
+      toast('개발자 옵션 맨 위 [버그 신고] → 알림이 오면 눌러서 [블루투스가 죽은 이유 보기] 로 공유하세요');
+      setTimeout(function () { APP.openDeveloperSettings(); }, 2600);
+    });
     if ($('kbdLogBtn')) $('kbdLogBtn').addEventListener('click', function () { $('kbdLog').hidden = !$('kbdLog').hidden; KBD_ST = kbdState(); renderKbdState(); });
     if (!$('kbdLog').hidden) {
       $('kbdLog').textContent = ['이 기기 이름: ' + (st.me || '?') + ' · 등록 ' + (st.registered ? '됨' : '안 됨') + ' · 페어링된 PC ' + pcs.length + '대 · 지금 ' + new Date().toTimeString().slice(0, 8)].concat(st.trace || []).join('\n');

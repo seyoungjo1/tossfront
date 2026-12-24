@@ -88,6 +88,7 @@ final class BtKeyboard {
                 @Override public void fail(String w) { BtKeyboard.this.fail(w); }
                 @Override public String name(BluetoothDevice d) { return BtKeyboard.name(d); }
                 @Override public void link(boolean on, int status) { ui.post(() -> linked(on, status)); }
+                @Override public boolean wanted() { return waiting || !pairedPcs().isEmpty(); }
             });
             chip();
         }
@@ -116,7 +117,7 @@ final class BtKeyboard {
     private volatile boolean waiting, reached;                                // waiting for a new PC; one has reached this device
     private final Runnable nobody = () -> {
         if (!waiting) return;
-        waiting = false; step = "";
+        waiting = false; step = ""; if (ble != null) ble.rest();
         log("2분이 지남: " + (reached ? "PC 가 붙었지만 페어링이 끝나지 않음" : "붙어 온 PC 가 없음"));
         fail(reached ? "PC 가 붙었지만 페어링이 끝나지 않았습니다 — [진단 기록] 을 봐 주세요" : "2분 동안 PC 의 연결 요청이 오지 않았습니다");
     };
@@ -145,14 +146,14 @@ final class BtKeyboard {
     private volatile boolean bonding;
     private volatile long pressedAt;
     /**
-     * A new PC is awaited. Nothing is sent to the Bluetooth chip here: the keyboard is advertised already.
+     * A new PC is awaited: only now (or while a paired PC is away) is the keyboard advertised.
      * (Up to 1.10.2 this started a short device search so that Android would ask "pair?" in a window. On the Toss Front the Bluetooth
      * stack restarted itself seconds after each search, which broke the PC's attempt. The question now comes as a notification.)
      */
     void awaitPc() {
         log("──── [새 PC 연결] 누름");
         pressedAt = android.os.SystemClock.elapsedRealtime();
-        why = ""; rename(); if (ble != null && ble.host() == null) await_(); push();
+        why = ""; rename(); if (ble != null && ble.host() == null) { diedNow = 0; await_(); ble.start(); } push();
     }
 
     // "Pair with this PC?" is on screen or in the notifications: the board lets Android's own window through
@@ -166,7 +167,7 @@ final class BtKeyboard {
         catch (RuntimeException e) { return true; }
     }
     private boolean died;
-    private int deaths;
+    private int deaths, diedNow;                                             // since the app started; since [새 PC 연결]
     private String ago(long t) { return t == 0 ? "" : " · [새 PC 연결] " + (android.os.SystemClock.elapsedRealtime() - t) / 1000 + "초 뒤"; }
 
     private BtKeyboard(Context c) {
@@ -199,8 +200,8 @@ final class BtKeyboard {
                     offAt = now; askingUntil = 0;
                     log(died ? "블루투스가 저절로 죽음 (" + ++deaths + "번째)" + ago(pressedAt) : "블루투스 꺼짐 (직접 끔)");
                     hid = null; binding = registered = false; host = target = null; if (ble != null) ble.stop();
-                    if (!died) { waiting = false; step = ""; }
-                    fail(died ? "이 기기의 블루투스가 저절로 다시 시작됐습니다 (" + deaths + "번째)" : "블루투스가 꺼져 있습니다 — 켜 주세요");
+                    if (!died || ++diedNow >= 3) { waiting = false; step = ""; }       // three times is enough: leave Bluetooth alone
+                    fail(died ? "블루투스가 저절로 다시 시작됐습니다 (" + deaths + "번째) — [죽은 이유 찾기] 를 눌러 주세요" : "블루투스가 꺼져 있습니다 — 켜 주세요");
                 }
                 return;
             }
@@ -446,6 +447,7 @@ final class BtKeyboard {
             if (h != null) { waiting = false; step = ""; }
             o.put("why", why);
             o.put("step", step);
+            o.put("deaths", deaths);
             JSONArray p = new JSONArray();
             for (BluetoothDevice d : pairedPcs()) p.put(new JSONObject().put("name", name(d)).put("address", d.getAddress()));
             o.put("paired", p);
