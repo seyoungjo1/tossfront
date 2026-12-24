@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#f2f4f6">
+<title>오늘의 일정</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="stage">
+  <header class="hd">
+    <div class="hd-l">
+      <img class="hd-logo" src="icons/logo.png" alt="대상">
+      <div>
+        <div class="hd-date" id="dDate"></div>
+        <div class="hd-sub" id="dSub"></div>
+      </div>
+    </div>
+    <div class="hd-r">
+      <div class="wx" id="wx"><span class="wx-ico" id="wxIco"></span><span class="wx-t" id="wxTemp">--°</span><span class="wx-d" id="wxDesc"></span></div>
+      <div class="clock" id="time">--:--</div>
+    </div>
+  </header>
+
+  <section class="top2">
+    <div class="hero" id="hero"></div>
+    <div class="memo" id="memo"><div class="cap">메모 <b id="memoCount"></b></div><div class="ml" id="memoList"></div></div>
+  </section>
+
+  <section class="away" id="away"></section>
+
+  <section class="card agenda">
+    <div class="card-h"><h2>오늘 일정</h2><span class="cnt" id="todayCount"></span></div>
+    <div class="tgrid"><div class="rows" id="todayList"></div><div class="tside" id="todayAway"></div></div>
+    <div class="card-h sub" id="upHead"><h3>다가오는 일정</h3></div>
+    <div class="rows up" id="upList"></div>
+  </section>
+
+  <section class="card month">
+    <div class="m-head">
+      <div class="m-title"><b id="mMonth"></b><span id="mYear"></span></div>
+      <div class="m-legend" id="legend"></div>
+      <div class="m-nav">
+        <button class="ic" id="prevM" aria-label="이전 달"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <button class="pill" id="goToday">오늘</button>
+        <button class="ic" id="nextM" aria-label="다음 달"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+    </div>
+    <div class="dow"><span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span></div>
+    <div class="weeks" id="grid"></div>
+  </section>
+
+  <footer class="ft">
+    <span id="status">불러오는 중…</span>
+    <span class="ft-r"><button class="ft-btn lock" id="lockBtn" hidden></button><button class="ft-btn" id="appsBtn" hidden>다른 앱</button><button class="ft-btn ic" id="themeBtn" aria-label="밝은/어두운 화면"></button><button class="ft-btn" id="openSettings">설정</button></span>
+  </footer>
+</div>
+
+<div class="sheet" id="sheet" hidden>
+  <div class="sheet-card" role="dialog" aria-modal="true">
+    <div class="grab"></div>
+    <button class="close" id="sheetClose" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <div id="sheetBody"></div>
+  </div>
+</div>
+
+<div class="dim" id="dim"></div>
+<div class="toast" id="toast"></div>
+
+<!-- 휴가중 · 출장중 · 교육중: 화면 전체 -->
+<div class="fs" id="fs" hidden>
+  <div class="fs-stage" id="fsStage">
+    <div class="fs-top"><span id="fsDate"></span><span id="fsTime"></span></div>
+    <div class="fs-mid">
+      <div class="fs-ic" id="fsIc"></div>
+      <div class="fs-title" id="fsTitle"></div>
+      <div class="fs-detail" id="fsDetail"></div>
+      <div class="fs-who" id="fsWho"></div>
+    </div>
+    <div class="fs-cal">
+      <div class="fs-mh" id="fsMonth"></div>
+      <div class="fs-dow"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
+      <div class="fs-grid" id="fsGrid"></div>
+    </div>
+    <div class="fs-hint">화면을 누르면 1분 동안 일정판을 볼 수 있습니다</div>
+  </div>
+</div>
+
+<!-- PC 키보드 패드 (블루투스 키보드): 일정판을 오른쪽으로 밀면 나오고 왼쪽으로 밀면 돌아간다 -->
+<div class="kbd" id="kbd" hidden>
+  <div class="kbd-top">
+    <div class="kbd-title">PC 키보드<span id="kbdState"></span></div>
+    <div class="kbd-acts" id="kbdActs"></div>
+    <pre class="kbd-log" id="kbdLog" hidden></pre>
+  </div>
+  <div class="kbd-grid" id="kbdGrid"></div>
+  <div class="kbd-hint">← 왼쪽으로 밀면 일정판</div>
+</div>
+
+<!-- 절전 화면 (저녁 7시 ~ 아침 7시): 검은 바탕에 흐린 시계만 -->
+<div class="sleep" id="sleep" hidden>
+  <div class="s-box" id="sBox"><div class="s-time" id="sTime"></div><div class="s-date" id="sDate"></div><div class="s-note" id="sNote"></div></div>
+</div>
+
+<!-- 화면 모서리를 토스 프론트 모서리에 맞춰 둥글게 깎는다 (모서리 밖은 검게) -->
+<div class="corners" aria-hidden="true"></div>
+
+<script src="vendor/qrcode.js"></script>
+<script src="holidays.js"></script>
+<script src="domino.js"></script>
+<script src="kbd-icons.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
