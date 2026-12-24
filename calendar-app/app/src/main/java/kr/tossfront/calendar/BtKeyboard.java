@@ -46,7 +46,7 @@ import java.util.concurrent.Executors;
  */
 @SuppressLint("MissingPermission")
 final class BtKeyboard {
-    interface Listener { void state(String json); void pairingDone(); boolean focused(); }
+    interface Listener { void state(String json); void pairingDone(); boolean focused(); void pairingAsked(); }
 
     private static final String TAG = "TFCal";
     private static final int PROXY_MS = 4000, CONNECT_MS = 12000, AFTER_BOND_MS = 2500;
@@ -143,25 +143,27 @@ final class BtKeyboard {
     }
 
     private volatile boolean bonding;
+    private volatile long pressedAt;
     /**
-     * Android shows "pair with this PC?" as a window only if this device was searching for others within the last minute;
-     * otherwise it is a notification, invisible behind the full-screen board. So search briefly while a new PC is awaited.
+     * A new PC is awaited. Nothing is sent to the Bluetooth chip here: the keyboard is advertised already.
+     * (Up to 1.10.2 this started a short device search so that Android would ask "pair?" in a window. On the Toss Front the Bluetooth
+     * stack restarted itself seconds after each search, which broke the PC's attempt. The question now comes as a notification.)
      */
-    void askInWindow() {
+    void awaitPc() {
         log("──── [새 PC 연결] 누름");
+        pressedAt = android.os.SystemClock.elapsedRealtime();
         why = ""; rename(); if (ble != null && ble.host() == null) await_(); push();
-        ui.removeCallbacks(search);
-        search.run();
     }
-    private final Runnable search = new Runnable() {
-        @Override public void run() {
-            if (ble == null || !pairing() || bonding || ble.host() != null || adapter == null || !adapter.isEnabled()) return;
-            if (Build.VERSION.SDK_INT >= 31 && ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) { log("검색 권한 없음: 페어링 물음이 알림으로 올 수 있음"); return; }
-            try { log("페어링 창 준비 → " + adapter.startDiscovery()); } catch (RuntimeException e) { log("검색 오류: " + e); return; }
-            ui.postDelayed(() -> { try { adapter.cancelDiscovery(); } catch (RuntimeException ignored) { } }, 1500);
-            ui.postDelayed(this, 45000);
-        }
-    };
+
+    // "Pair with this PC?" is on screen or in the notifications: the board lets Android's own window through
+    private static volatile long askingUntil;
+    static boolean asking() { return android.os.SystemClock.elapsedRealtime() < askingUntil; }
+
+    // ── did Bluetooth switch off, or did its process die? A dead process is reported "turning off" and "off" in the same instant ──
+    private long turningOffAt, offAt;
+    private boolean died;
+    private int deaths;
+    private String ago(long t) { return t == 0 ? "" : " · [새 PC 연결] " + (android.os.SystemClock.elapsedRealtime() - t) / 1000 + "초 뒤"; }
 
     private BtKeyboard(Context c) {
         ctx = c.getApplicationContext();
@@ -182,8 +184,21 @@ final class BtKeyboard {
         @Override public void onReceive(Context c, Intent i) {
             if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(i.getAction())) {
                 int s = i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1);
-                if (s == BluetoothAdapter.STATE_ON) { log("블루투스 켜짐"); register(); }
-                else if (s == BluetoothAdapter.STATE_OFF) { log("블루투스 꺼짐"); hid = null; binding = registered = false; host = target = null; if (ble != null) ble.stop(); fail("블루투스가 꺼져 있습니다 — 켜 주세요"); }
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (s == BluetoothAdapter.STATE_TURNING_OFF) turningOffAt = now;
+                else if (s == BluetoothAdapter.STATE_ON) {
+                    log("블루투스 켜짐" + (died ? " (" + (now - offAt + 500) / 1000 + "초 만에 스스로 다시 시작)" : ""));
+                    register();
+                    if (died && waiting) { step = "블루투스가 저절로 다시 시작됐습니다 — PC 에서 '" + BLE_NAME + "' 를 다시 고르세요"; push(); }
+                }
+                else if (s == BluetoothAdapter.STATE_OFF) {
+                    died = turningOffAt != 0 && now - turningOffAt < 150;
+                    offAt = now; turningOffAt = 0; askingUntil = 0;
+                    log(died ? "블루투스가 저절로 죽음 (" + ++deaths + "번째)" + ago(pressedAt) : "블루투스 꺼짐 (직접 끔)");
+                    hid = null; binding = registered = false; host = target = null; if (ble != null) ble.stop();
+                    if (!died) { waiting = false; step = ""; }
+                    fail(died ? "이 기기의 블루투스가 저절로 다시 시작됐습니다 (" + deaths + "번째)" : "블루투스가 꺼져 있습니다 — 켜 주세요");
+                }
                 return;
             }
             if (BluetoothAdapter.ACTION_SCAN_MODE_CHANGED.equals(i.getAction())) {
@@ -202,15 +217,19 @@ final class BtKeyboard {
                     fail("PC 가 키보드가 아닌 일반 블루투스 항목으로 붙었습니다 — PC 목록을 닫았다 다시 열고 '" + BLE_NAME + "' 를 고르세요");
                 return;
             }
-            if (BluetoothDevice.ACTION_PAIRING_REQUEST.equals(i.getAction())) { log("페어링 물음: " + name(d)); pairingWindow(45000);
-                ui.postDelayed(() -> { Listener l = listener; if (bonding && l != null && l.focused()) fail("화면 맨 위에서 아래로 쓸어내려 '페어링 요청' 알림을 누르세요"); }, 3000);
+            if (BluetoothDevice.ACTION_PAIRING_REQUEST.equals(i.getAction())) {
+                int v = i.getIntExtra(BluetoothDevice.EXTRA_PAIRING_VARIANT, -1), key = i.getIntExtra(BluetoothDevice.EXTRA_PAIRING_KEY, -1);
+                log("페어링 물음: " + name(d) + " (방식 " + v + (key >= 0 ? " · 확인 번호 " + String.format(Locale.ROOT, "%06d", key) : "") + ")");
+                pairingWindow(45000); askingUntil = android.os.SystemClock.elapsedRealtime() + 45000;
+                if (waiting) { step = "PC 가 페어링을 요청했습니다 — 위에 뜬 알림에서 [페어링 및 연결] 을 누르세요"; push(); }
+                Listener l = listener; if (l != null) l.pairingAsked();
                 return;
             }
             int s = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1);
             if (d == null) return;
             bonding = s == BluetoothDevice.BOND_BONDING;
             if (s == BluetoothDevice.BOND_BONDING) { log("페어링 중: " + name(d)); pairingWindow(45000); return; }
-            pairingWindow(500);
+            pairingWindow(500); askingUntil = 0;
             int r = i.getIntExtra("android.bluetooth.device.extra.REASON", 0);                  // hidden extra: why the pairing ended
             if (s != BluetoothDevice.BOND_BONDED && r != 0 && r != 9) fail("페어링이 안 됐습니다 — " + unbond(r));
             log("페어링 " + (s == BluetoothDevice.BOND_BONDED ? "됨" : "풀림 " + r + " " + unbond(r)) + ": " + name(d) + " (키보드 등록 " + (ready() ? "됨" : "안 됨") + ")");

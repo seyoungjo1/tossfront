@@ -124,7 +124,7 @@ public class MainActivity extends Activity {
         try {
             DevicePolicyManager dpm = getSystemService(DevicePolicyManager.class);
             dpm.setLockTaskPackages(new ComponentName(this, AdminReceiver.class), new String[]{getPackageName()});
-            if (lockedState) startLockTask(); else stopLockTask();
+            if (lockedState && !BtKeyboard.asking()) startLockTask(); else stopLockTask();      // Android's "pair?" window cannot open inside a locked task
         } catch (Exception e) { Log.w(TAG, "완전 잠금을 바꾸지 못했습니다", e); }
     }
 
@@ -293,6 +293,11 @@ public class MainActivity extends Activity {
     private Updater updater;
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) { Updater.lastTouch = android.os.SystemClock.elapsedRealtime(); return super.dispatchTouchEvent(e); }
 
+    private void openNotifications() {
+        try { Object sb = getSystemService("statusbar"); sb.getClass().getMethod("expandNotificationsPanel").invoke(sb); Log.i(TAG, "kbd: notifications opened"); }
+        catch (Throwable t) { Log.w(TAG, "kbd: could not open the notifications", t); }
+    }
+
     private BtKeyboard kbd;
     private BtKeyboard kbd() {
         if (kbd == null) kbd = BtKeyboard.get(this, new BtKeyboard.Listener() {
@@ -300,7 +305,14 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.TFCal && TFCal.onKbd && TFCal.onKbd(" + JSONObject.quote(json) + ")", null); });
             }
             @Override public boolean focused() { return hasWindowFocus(); }
-            @Override public void pairingDone() { runOnUiThread(() -> { if (!resumed || !topResumed) covered("pairing done"); }); }
+            @Override public void pairingDone() { runOnUiThread(() -> { applyLockTask(); if (!resumed || !topResumed) covered("pairing done"); }); }
+            @Override public void pairingAsked() {
+                runOnUiThread(() -> {
+                    applyLockTask();
+                    // Android asks in a notification unless its Bluetooth settings are in front: pull the notifications down so it is seen
+                    ui.postDelayed(() -> { if (BtKeyboard.asking() && hasWindowFocus()) openNotifications(); }, 1200);
+                });
+            }
         });
         return kbd;
     }
@@ -524,7 +536,7 @@ public class MainActivity extends Activity {
         public void kbdStart() {
             runOnUiThread(() -> {
                 if (Build.VERSION.SDK_INT >= 31) {
-                    String[] need = {android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_ADVERTISE, android.Manifest.permission.BLUETOOTH_SCAN};
+                    String[] need = {android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_ADVERTISE};
                     for (String n : need) {
                         if (checkSelfPermission(n) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                             dismissing = true;                      // 권한 창이 떠도 다시 끌어오지 않게
@@ -544,7 +556,7 @@ public class MainActivity extends Activity {
         public void kbdDiscoverable() {
             runOnUiThread(() -> {
                 kbd().pairingWindow(125000);
-                if (kbd().isBle()) { kbd().register(); kbd().askInWindow(); return; }     // BLE: advertising is enough, no "visible to others" question
+                if (kbd().isBle()) { kbd().register(); kbd().awaitPc(); return; }     // BLE: advertising is enough, no "visible to others" question
                 start(new Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
                         .putExtra(android.bluetooth.BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120));
             });

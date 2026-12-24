@@ -1290,7 +1290,8 @@
     [].forEach.call(document.querySelectorAll('#kbdActs [data-pc]'), function (b) { b.addEventListener('click', function () { APP.kbdConnect(b.dataset.pc); toast(b.textContent.replace(' 연결', '') + ' 에 연결하는 중…'); }); });
     if ($('kbdNew')) $('kbdNew').addEventListener('click', function () {
       APP.kbdDiscoverable();
-      toast('2분 동안 PC 에서 보입니다 — PC 의 장치 추가 › Bluetooth 에서 "' + (KBD_ST.ble ? 'Toss Keyboard' : KBD_ST.me || '이 기기 이름') + '" 를 고르세요');
+      toast(KBD_ST.ble ? 'PC 의 장치 추가 › Bluetooth 에서 "Toss Keyboard" 를 고르세요 — 이 화면 위에 알림이 내려오면 [페어링 및 연결] 을 누릅니다'
+        : '2분 동안 PC 에서 보입니다 — PC 의 장치 추가 › Bluetooth 에서 "' + (KBD_ST.me || '이 기기 이름') + '" 를 고르세요');
     });
     if ($('kbdBt')) $('kbdBt').addEventListener('click', function () { APP.openBluetoothSettings(); });
     if ($('kbdLogBtn')) $('kbdLogBtn').addEventListener('click', function () { $('kbdLog').hidden = !$('kbdLog').hidden; KBD_ST = kbdState(); renderKbdState(); });

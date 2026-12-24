@@ -43,7 +43,7 @@ async def shows(js, text, sec):
     print('  화면에 있는 것:', v[-400:], flush=True); return False
 
 
-STATE, LOG = "document.getElementById('kbdState').textContent", "document.getElementById('kbdLog').hidden ? '' : document.getElementById('kbdLog').textContent"
+STATE, LOG = "document.getElementById('kbdState').textContent", "(document.getElementById('kbdLog').hidden ? '' : document.getElementById('kbdLog').textContent)"
 LOGBTN = "document.getElementById('kbdLogBtn').click(); 'ok'"
 
 
@@ -116,14 +116,21 @@ async def main():
         print('== 2) PC 가 연결하고 페어링', flush=True)
         c = await asyncio.wait_for(pc.connect(a, own_address_type=PUBLIC), 30)
 
-        async def consent():
-            for i in range(40):
-                if await run(tap, r'^(pair|pair & connect|페어링|ok|확인)$', True): await run(shot, 'ble-ask'); return
-                await asyncio.sleep(0.5)
-            print('  수락 창을 찾지 못함: ' + ' | '.join(t for t, _, _ in B.nodes() if t)[:300], flush=True)
+        taps = []
+        async def consent():                                # first the notification ("Pair & connect"), then Android's window ("Pair")
+            for i in range(60):
+                seen = ' | '.join(t for t, _, _ in await run(B.nodes) if t)
+                for pat in (r'^(pair & connect|페어링 및 연결)$', r'^(pair|페어링|ok|확인)$'):
+                    if await run(tap, pat, True): taps.append(pat); await run(shot, 'ble-ask%d' % len(taps)); break
+                else:
+                    if i % 10 == 9: print('  수락 창 없음: ' + seen[:300], flush=True)
+                await asyncio.sleep(0.7)
         t = asyncio.create_task(consent())
         await asyncio.wait_for(c.pair(), 60); t.cancel()
         ok('페어링되고 암호화됨', c.is_encrypted)
+        ok('알림이 저절로 내려와 [페어링 및 연결] → [페어링] 순서로 누름', len(taps) >= 2 and 'connect' in taps[0], str(taps))
+        ok('기기 검색을 하지 않음', '페어링 창 준비' not in trace())
+        ok('여기까지 블루투스가 꺼지거나 죽지 않음', '죽음' not in trace() and '꺼짐' not in trace())
         got = []
         _, s, rep, inp = await keyboard(c, got, True)
         val = {}
@@ -169,6 +176,21 @@ async def main():
         adb('input', 'swipe', str(w // 5), str(h // 2), str(w * 4 // 5), str(h // 2), '200'); await asyncio.sleep(2)
         await back('앱 재시작', seen)
         await run(shot, 'ble-end')
+
+        print('== 5) 블루투스가 저절로 죽었다 살아남 (실제 기기에서 본 증상) → 기록에 구분되어 남음', flush=True)
+        await page(LOGBTN); n0 = count('보이는 중'); seen = count('(페어링됨)')
+        adb('pkill -9 -f com.google.android.bluetooth; pkill -9 -f com.android.bluetooth')
+        ok('기록: 저절로 죽었다고 남음', await until(lambda: '블루투스가 저절로 죽음 (1번째)' in trace(), 20))
+        ok('기록: 스스로 다시 시작했다고 남음', await until(lambda: '스스로 다시 시작' in trace(), 40))
+        ok('다시 키보드로 보임', await until(lambda: count('보이는 중') > n0, 30))
+        ok('화면에도 나옴', await shows(STATE + " + ' / ' + " + LOG, '저절로', 8)); await run(shot, 'ble-died')
+        await page(LOGBTN); await asyncio.sleep(1)
+        await back('블루투스가 죽은 뒤', seen)
+        print('== 5-2) 직접 껐다 켬 → 저절로 죽은 것과 구분', flush=True)
+        adb('cmd', 'bluetooth_manager', 'disable')
+        ok('기록: 직접 껐다고 남음', await until(lambda: '블루투스 꺼짐 (직접 끔)' in trace(), 20) and count('저절로 죽음') == 1)
+        n1 = count('블루투스 켜짐'); adb('cmd', 'bluetooth_manager', 'enable')
+        ok('다시 켜짐', await until(lambda: count('블루투스 켜짐') > n1, 30))
     print('== 진단 기록\n' + trace(), flush=True)
 
 
