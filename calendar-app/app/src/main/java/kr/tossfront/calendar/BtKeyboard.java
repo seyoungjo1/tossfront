@@ -84,10 +84,12 @@ final class BtKeyboard {
             log("BLE 키보드로 전환");
             ble = new BleKeyboard(ctx, ctx.getSystemService(BluetoothManager.class), prefs, new BleKeyboard.Owner() {
                 @Override public void log(String s) { BtKeyboard.this.log(s); }
-                @Override public void changed() { if (ble.host() != null || ble.ready()) why = ""; if (ble.host() != null) target = null; push(); }
+                @Override public void changed() { if (ble.host() != null) { why = ""; target = null; } push(); }
                 @Override public void fail(String w) { BtKeyboard.this.fail(w); }
                 @Override public String name(BluetoothDevice d) { return BtKeyboard.name(d); }
+                @Override public void link(boolean on, int status) { ui.post(() -> linked(on, status)); }
             });
+            chip();
         }
         why = ""; ble.start();
     }
@@ -99,6 +101,34 @@ final class BtKeyboard {
     void pairingWindow(long ms) {
         pairingUntil = android.os.SystemClock.elapsedRealtime() + ms;
         ui.removeCallbacks(pairingOver); ui.postDelayed(pairingOver, ms);
+    }
+
+    /** How this chip advertises: it decides which path Android uses to report an incoming BLE connection. */
+    private void chip() {
+        try {
+            log("블루투스 칩: 확장 광고 " + (adapter.isLeExtendedAdvertisingSupported() ? "지원" : "없음") + " · 동시 광고 " + (adapter.isMultipleAdvertisementSupported() ? "지원" : "없음")
+                    + " · 최대 " + adapter.getLeMaximumAdvertisingDataLength() + "바이트");
+        } catch (RuntimeException e) { log("칩 정보 오류: " + e); }
+    }
+
+    // ── what the new PC is doing, shown on the pad while it is awaited ──
+    private volatile String step = "";
+    private volatile boolean waiting, reached;                                // waiting for a new PC; one has reached this device
+    private final Runnable nobody = () -> {
+        if (!waiting) return;
+        waiting = false; step = "";
+        log("2분이 지남: " + (reached ? "PC 가 붙었지만 페어링이 끝나지 않음" : "붙어 온 PC 가 없음"));
+        fail(reached ? "PC 가 붙었지만 페어링이 끝나지 않았습니다 — [진단 기록] 을 봐 주세요" : "2분 동안 PC 의 연결 요청이 오지 않았습니다");
+    };
+    private void await_() {
+        waiting = true; reached = false; step = "PC 를 기다리는 중 — PC 에서 '" + BLE_NAME + "' 를 고르세요";
+        ui.removeCallbacks(nobody); ui.postDelayed(nobody, 120000);
+    }
+    private void linked(boolean on, int status) {
+        if (!waiting) return;
+        if (on) { reached = true; why = ""; step = "PC 가 붙었습니다 — 페어링 확인을 기다리는 중"; }
+        else if (ble != null && ble.host() == null) { step = ""; if (why.isEmpty()) why = "PC 가 붙었다가 페어링 전에 끊었습니다 (끊김 " + status + ")"; }
+        push();
     }
 
     private static String unbond(int r) {
@@ -119,7 +149,7 @@ final class BtKeyboard {
      */
     void askInWindow() {
         log("──── [새 PC 연결] 누름");
-        why = ""; rename(); push();
+        why = ""; rename(); if (ble != null && ble.host() == null) await_(); push();
         ui.removeCallbacks(search);
         search.run();
     }
@@ -391,7 +421,9 @@ final class BtKeyboard {
             o.put("connected", h != null);
             o.put("connecting", h == null && t != null ? name(t) : "");
             o.put("host", h == null ? "" : name(h));
+            if (h != null) { waiting = false; step = ""; }
             o.put("why", why);
+            o.put("step", step);
             JSONArray p = new JSONArray();
             for (BluetoothDevice d : pairedPcs()) p.put(new JSONObject().put("name", name(d)).put("address", d.getAddress()));
             o.put("paired", p);
@@ -412,11 +444,14 @@ final class BtKeyboard {
 
     private void push() { Listener l = listener; if (l != null) l.state(state()); }
 
+    private final Runnable refresh = this::push;
+
     private void log(String s) {
         Log.i(TAG, "kbd: " + s);
         String line = new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new Date()) + " " + s;
         synchronized (trace) {
             trace.add(line); while (trace.size() > 60) trace.poll();
+            ui.removeCallbacks(refresh); ui.postDelayed(refresh, 150);         // the record on the pad follows by itself
             if ((ctx.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return;   // file is for the emulator test
             try (FileWriter w = new FileWriter(new File(ctx.getFilesDir(), "kbd_trace.txt"), true)) { w.write(line + "\n"); } catch (Exception ignored) { }
         }

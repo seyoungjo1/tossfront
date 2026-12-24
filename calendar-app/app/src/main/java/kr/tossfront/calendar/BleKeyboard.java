@@ -42,7 +42,7 @@ import java.util.concurrent.TimeUnit;
  */
 @SuppressLint("MissingPermission")
 final class BleKeyboard {
-    interface Owner { void log(String s); void changed(); void fail(String why); String name(BluetoothDevice d); }
+    interface Owner { void log(String s); void changed(); void fail(String why); String name(BluetoothDevice d); void link(boolean on, int status); }
 
     private static UUID u(int id) { return new UUID(((long) id << 32) | 0x1000L, 0x800000805F9B34FBL); }
     private static final UUID HID = u(0x1812), BATTERY = u(0x180F), INFO = u(0x180A);
@@ -155,6 +155,7 @@ final class BleKeyboard {
         @Override public void onConnectionStateChange(BluetoothDevice d, int status, int state) {
             boolean on = state == BluetoothProfile.STATE_CONNECTED;
             owner.log("BLE " + (on ? "연결됨" : "끊김 " + status) + ": " + owner.name(d) + (on ? d.getBondState() == BluetoothDevice.BOND_BONDED ? " (페어링됨)" : " (페어링 전)" : ""));
+            owner.link(on, status);
             if (on) { if (d.getBondState() == BluetoothDevice.BOND_BONDED && knows(d)) setHost(d); }
             else {
                 if (d.equals(host)) { host = null; keys = KeySeq.RELEASE; owner.changed(); }

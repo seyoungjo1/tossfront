@@ -1276,8 +1276,8 @@
   function kbdState() { try { return JSON.parse(APP && APP.kbdState ? APP.kbdState() : '{}') || {}; } catch (e) { return {}; } }
   function renderKbdState() {
     var st = APP ? KBD_ST : { why: '앱에서만 됩니다' }, el = $('kbdState');
-    var on = st.connected, bad = !on && !st.connecting && st.why, pcs = st.paired || [];
-    el.textContent = on ? '연결됨 · ' + (st.host || 'PC') : st.connecting ? st.connecting + ' 에 연결하는 중…' : bad ? st.why
+    var on = st.connected, bad = !on && !st.connecting && !st.step && st.why, pcs = st.paired || [];
+    el.textContent = on ? '연결됨 · ' + (st.host || 'PC') : st.connecting ? st.connecting + ' 에 연결하는 중…' : st.step ? st.step : bad ? st.why
       : !st.registered ? '준비 중' : st.ble && pcs.length ? 'PC 를 기다리는 중 · 켜져 있으면 스스로 붙습니다' : pcs.length ? '페어링만 됨 · 아래 PC 를 눌러 연결하세요'
       : st.old ? '예전 페어링은 못 씁니다 · PC 와 이 기기에서 서로 지운 뒤 [새 PC 연결]' : '[새 PC 연결] 을 누르세요';
     el.className = on ? 'on' : bad ? 'bad' : '';
@@ -1293,9 +1293,9 @@
       toast('2분 동안 PC 에서 보입니다 — PC 의 장치 추가 › Bluetooth 에서 "' + (KBD_ST.ble ? 'Toss Keyboard' : KBD_ST.me || '이 기기 이름') + '" 를 고르세요');
     });
     if ($('kbdBt')) $('kbdBt').addEventListener('click', function () { APP.openBluetoothSettings(); });
-    if ($('kbdLogBtn')) $('kbdLogBtn').addEventListener('click', function () { $('kbdLog').hidden = !$('kbdLog').hidden; renderKbdState(); });
+    if ($('kbdLogBtn')) $('kbdLogBtn').addEventListener('click', function () { $('kbdLog').hidden = !$('kbdLog').hidden; KBD_ST = kbdState(); renderKbdState(); });
     if (!$('kbdLog').hidden) {
-      $('kbdLog').textContent = ['이 기기 이름: ' + (st.me || '?') + ' · 등록 ' + (st.registered ? '됨' : '안 됨') + ' · 페어링된 PC ' + pcs.length + '대'].concat(st.trace || []).join('\n');
+      $('kbdLog').textContent = ['이 기기 이름: ' + (st.me || '?') + ' · 등록 ' + (st.registered ? '됨' : '안 됨') + ' · 페어링된 PC ' + pcs.length + '대 · 지금 ' + new Date().toTimeString().slice(0, 8)].concat(st.trace || []).join('\n');
       $('kbdLog').scrollTop = $('kbdLog').scrollHeight;
     }
   }

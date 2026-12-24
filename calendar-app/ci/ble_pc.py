@@ -1,7 +1,8 @@
 """A virtual PC that uses the board as a Bluetooth LE keyboard, on an Android whose HID Device profile is switched off
 (the state of the real device: the request returns true and nothing answers). Like Windows it is a dual-mode PC that uses its public
 address and derives the classic key too, but it is not Windows and not the real radio chip."""
-import asyncio, re, time
+import asyncio, json, re, subprocess, time, urllib.request
+import websockets
 from bumble import hci
 from bumble.core import BT_BR_EDR_TRANSPORT, UUID, AdvertisingData
 from bumble.device import Device, DeviceConfiguration, Peer
@@ -19,6 +20,31 @@ KEYS = ['0800000000000000', '0800070000000000', '0000000000000000']      # Win, 
 
 
 def count(s): return trace().count(s)
+
+
+async def page(js):
+    """Runs a line of script in the board's page: what is really on the pad (uiautomator does not always report the WebView)."""
+    pid = adb('pidof', PKG).split()[0]; subprocess.run(['adb', 'forward', 'tcp:9333', 'localabstract:webview_devtools_remote_' + pid], check=True, capture_output=True)
+    t = json.load(urllib.request.urlopen('http://127.0.0.1:9333/json', timeout=5))
+    u = [x for x in t if x.get('type') == 'page'][0]['webSocketDebuggerUrl']
+    async with websockets.connect(u, origin=None, max_size=None) as ws:
+        await ws.send(json.dumps({'id': 1, 'method': 'Runtime.evaluate', 'params': {'expression': js, 'returnByValue': True}}))
+        while True:
+            m = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            if m.get('id') == 1: return m['result']['result'].get('value')
+
+
+async def shows(js, text, sec):
+    end = time.time() + sec; v = ''
+    while time.time() < end:
+        v = await page(js) or ''
+        if text in v: return True
+        await asyncio.sleep(0.4)
+    print('  화면에 있는 것:', v[-400:], flush=True); return False
+
+
+STATE, LOG = "document.getElementById('kbdState').textContent", "document.getElementById('kbdLog').hidden ? '' : document.getElementById('kbdLog').textContent"
+LOGBTN = "document.getElementById('kbdLogBtn').click(); 'ok'"
 
 
 async def main():
@@ -73,6 +99,19 @@ async def main():
             ok('기록에 일반으로 붙었다고 남음', await until(lambda: '신호 붙음 [일반]' in trace(), 8)); await run(shot, 'classic-pick')
             await x.disconnect(); await asyncio.sleep(2)
         except Exception as e: print(f'::warning::일반 블루투스로는 붙지 않음: {e!r}')
+
+        print('== 1-3) PC 가 붙었다가 페어링 없이 끊음 → 이유가 화면에 남음', flush=True)
+        await page(LOGBTN)
+        await run(pad, 'new'); await asyncio.sleep(3)
+        ok('화면: 기다리는 중이라고 나옴', await shows(STATE, 'PC 를 기다리는 중', 8))
+        a, _ = await find()
+        x = await asyncio.wait_for(pc.connect(a, own_address_type=PUBLIC), 30)
+        ok('화면: 붙었다고 바로 나옴 (아무것도 누르지 않음)', await shows(STATE, 'PC 가 붙었습니다', 8))
+        ok('화면의 진단 기록에도 바로 나옴', await shows(LOG, 'BLE 연결됨', 5))
+        await x.disconnect(); await asyncio.sleep(3)
+        ok('화면: 끊긴 이유가 지워지지 않고 남음', await shows(STATE, '페어링 전에 끊었습니다', 5)); await run(shot, 'ble-dropped')
+        await page(LOGBTN); await run(pad, 'new'); await asyncio.sleep(2)
+        a, _ = await find()
 
         print('== 2) PC 가 연결하고 페어링', flush=True)
         c = await asyncio.wait_for(pc.connect(a, own_address_type=PUBLIC), 30)
