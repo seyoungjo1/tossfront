@@ -118,17 +118,20 @@ async def main():
 
         taps = []
         async def consent():                                # first the notification ("Pair & connect"), then Android's window ("Pair")
-            for i in range(60):
-                seen = ' | '.join(t for t, _, _ in await run(B.nodes) if t)
-                for pat in (r'^(pair & connect|페어링 및 연결)$', r'^(pair|페어링|ok|확인)$'):
-                    if await run(tap, pat, True): taps.append(pat); await run(shot, 'ble-ask%d' % len(taps)); break
+            for i in range(40):
+                ns = await run(B.nodes); seen = ' | '.join(t for t, _, _ in ns if t)
+                for pat in (r'^(pair (&amp;|&) connect|페어링 및 연결)$', r'^(pair|페어링|ok|확인)$'):
+                    hit = [(t, x, y) for t, x, y in ns if re.search(pat, t, re.I)]
+                    if hit:
+                        adb('input', 'tap', str(hit[0][1]), str(hit[0][2])); taps.append(hit[0][0]); print(f'  [누름] {hit[0][0]}', flush=True)
+                        await run(shot, 'ble-ask%d' % len(taps)); break
                 else:
-                    if i % 10 == 9: print('  수락 창 없음: ' + seen[:300], flush=True)
-                await asyncio.sleep(0.7)
+                    if i % 4 == 3: print('  수락 창 없음: ' + seen[:300], flush=True)
+                await asyncio.sleep(0.5)
         t = asyncio.create_task(consent())
         await asyncio.wait_for(c.pair(), 60); t.cancel()
         ok('페어링되고 암호화됨', c.is_encrypted)
-        ok('알림이 저절로 내려와 [페어링 및 연결] → [페어링] 순서로 누름', len(taps) >= 2 and 'connect' in taps[0], str(taps))
+        ok('알림이 저절로 내려와 [페어링 및 연결] → [페어링] 순서로 누름', len(taps) >= 2 and 'connect' in taps[0].lower(), str(taps))
         ok('기기 검색을 하지 않음', '페어링 창 준비' not in trace())
         ok('여기까지 블루투스가 꺼지거나 죽지 않음', '죽음' not in trace() and '꺼짐' not in trace())
         got = []
