@@ -159,8 +159,12 @@ final class BtKeyboard {
     private static volatile long askingUntil;
     static boolean asking() { return android.os.SystemClock.elapsedRealtime() < askingUntil; }
 
-    // ── did Bluetooth switch off, or did its process die? A dead process is reported "turning off" and "off" in the same instant ──
-    private long turningOffAt, offAt;
+    // ── did somebody switch Bluetooth off, or did its process die? Switching off is saved in the settings first; a death is not ──
+    private long offAt;
+    private boolean switchedOff() {
+        try { return android.provider.Settings.Global.getInt(ctx.getContentResolver(), android.provider.Settings.Global.BLUETOOTH_ON, 1) == 0; }
+        catch (RuntimeException e) { return true; }
+    }
     private boolean died;
     private int deaths;
     private String ago(long t) { return t == 0 ? "" : " · [새 PC 연결] " + (android.os.SystemClock.elapsedRealtime() - t) / 1000 + "초 뒤"; }
@@ -185,15 +189,14 @@ final class BtKeyboard {
             if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(i.getAction())) {
                 int s = i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1);
                 long now = android.os.SystemClock.elapsedRealtime();
-                if (s == BluetoothAdapter.STATE_TURNING_OFF) turningOffAt = now;
-                else if (s == BluetoothAdapter.STATE_ON) {
+                if (s == BluetoothAdapter.STATE_ON) {
                     log("블루투스 켜짐" + (died ? " (" + (now - offAt + 500) / 1000 + "초 만에 스스로 다시 시작)" : ""));
                     register();
                     if (died && waiting) { step = "블루투스가 저절로 다시 시작됐습니다 — PC 에서 '" + BLE_NAME + "' 를 다시 고르세요"; push(); }
                 }
                 else if (s == BluetoothAdapter.STATE_OFF) {
-                    died = turningOffAt != 0 && now - turningOffAt < 150;
-                    offAt = now; turningOffAt = 0; askingUntil = 0;
+                    died = !switchedOff();
+                    offAt = now; askingUntil = 0;
                     log(died ? "블루투스가 저절로 죽음 (" + ++deaths + "번째)" + ago(pressedAt) : "블루투스 꺼짐 (직접 끔)");
                     hid = null; binding = registered = false; host = target = null; if (ble != null) ble.stop();
                     if (!died) { waiting = false; step = ""; }

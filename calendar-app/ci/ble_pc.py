@@ -88,7 +88,7 @@ async def main():
         ok('실제 기기와 같은 증상(HID 응답 없음)이 재현됨', await until(lambda: 'HID 기능 응답 없음' in trace(), 25), trace().replace('\n', ' / '))
         ok('BLE 키보드로 보이기 시작', await until(lambda: 'BLE 키보드로 보이는 중' in trace(), 15))
         await run(pad, 'new'); await asyncio.sleep(2); await run(shot, 'ble-new')
-        ok('패드가 그대로 앞에 있음(검색 허용 창 없음)', PKG in adb('dumpsys window | grep -m1 mCurrentFocus'))
+        foc = adb('dumpsys window | grep -m1 mCurrentFocus'); ok('패드가 그대로 앞에 있음(검색 허용 창 없음)', PKG in foc, foc.strip())
         ok('이름이 Toss Keyboard 로 바뀜', await until(lambda: '이 기기 이름: Toss Keyboard' in trace(), 8)); await asyncio.sleep(1)
         a, n = await find()
         ok('PC 목록에 이름과 함께 키보드로 보임', a is not None and str(n) == 'Toss Keyboard', f'{n}')
@@ -124,7 +124,13 @@ async def main():
                     hit = [(t, x, y) for t, x, y in ns if re.search(pat, t, re.I)]
                     if hit:
                         adb('input', 'tap', str(hit[0][1]), str(hit[0][2])); taps.append(hit[0][0]); print(f'  [누름] {hit[0][0]}', flush=True)
-                        await run(shot, 'ble-ask%d' % len(taps)); break
+                        await run(shot, 'ble-ask%d' % len(taps)); await asyncio.sleep(1.5)
+                        print('    그 뒤 맨 앞: ' + adb('dumpsys window | grep -m1 mCurrentFocus').strip()[-90:], flush=True)
+                        if len(taps) > 2 and len(set(taps)) == 1:          # the button did nothing: say what is on screen, try the notification itself
+                            print('    화면: ' + seen[:400], flush=True)
+                            body = [(t, x, y) for t, x, y in ns if re.search(r'tap to pair|페어링하려면', t, re.I)]
+                            if body: adb('input', 'tap', str(body[0][1]), str(body[0][2])); print(f'  [누름] {body[0][0]}', flush=True); await asyncio.sleep(1.5)
+                        break
                 else:
                     if i % 4 == 3: print('  수락 창 없음: ' + seen[:300], flush=True)
                 await asyncio.sleep(0.5)
