@@ -1,7 +1,7 @@
 {
- "version": "1.10.3",
- "code": 1010003,
- "sha256": "4f5a9d5925ee6b636c9068071dc920d1dc3f41d18c6c05fa85aa2b9ffb06d2ab",
+ "version": "1.10.4",
+ "code": 1010004,
+ "sha256": "701913d2cbc7234252636eebc16e2748354446d807b1c7ec2f493b48bd4bf2af",
  "file": "tossfront-calendar.apk",
- "note": "PC 연결 중 블루투스가 다시 시작되던 원인(기기 검색) 제거 · 페어링 확인은 알림으로"
+ "note": "평소에는 키보드 신호를 끔 · 블루투스가 죽은 이유를 버그 신고에서 읽어 보여 줌"
 }
